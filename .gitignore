@@ -1,0 +1,8 @@
+.venv/
+__pycache__/
+*.pyc
+# Dataset real (se descarga aparte; ~150 MB)
+dataset_rc/imagedata/
+dataset_rc/labeldata/
+dataset_rc/*.zip
+.kiro/
