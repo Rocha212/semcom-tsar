@@ -1,0 +1,633 @@
+% =====================================================================
+% Informe individual - Curso de Propagacion Electromagnetica
+% Proyecto: Inspeccion electromagnetica de estructuras post-sismo (T-SAR)
+% Parte: Comunicacion semantica y evaluacion segun la NSR-10
+% Autor: Tomas Rocha Castano
+% Compilar en Overleaf con pdfLaTeX (maximo 8 paginas).
+% =====================================================================
+\documentclass[10pt,letterpaper,onecolumn]{article}
+
+% ---------- Idioma y codificacion ----------
+\usepackage[utf8]{inputenc}
+\usepackage[T1]{fontenc}
+\usepackage[spanish,es-tabla,es-noshorthands]{babel}
+\usepackage{lmodern}
+
+% ---------- Pagina ----------
+\usepackage[margin=1.8cm]{geometry}
+\usepackage{titlesec}
+\titlespacing*{\section}{0pt}{8pt}{4pt}
+\titlespacing*{\subsection}{0pt}{6pt}{3pt}
+\setlength{\parskip}{1pt}
+
+% ---------- Matematicas ----------
+\usepackage{amsmath,amssymb,bm}
+\setlength{\abovedisplayskip}{4pt}
+\setlength{\belowdisplayskip}{4pt}
+
+% ---------- Tablas y figuras ----------
+\usepackage{booktabs}
+\usepackage{tabularx}
+\usepackage{array}
+\usepackage{xcolor}
+\usepackage{float}
+\usepackage{graphicx}
+\usepackage{enumitem}
+\usepackage{multicol}
+\usepackage{placeins} % \FloatBarrier: impide que las figuras pasen a la seccion siguiente
+\setlist{nosep,leftmargin=*}
+\usepackage[font=small,labelfont=bf,skip=3pt]{caption}
+\setlength{\textfloatsep}{8pt}
+\setlength{\floatsep}{6pt}
+\setlength{\intextsep}{6pt}
+\usepackage{tikz}
+\usetikzlibrary{arrows.meta,positioning,calc,decorations.pathmorphing,fit,backgrounds}
+\usepackage{pgfplots}
+\pgfplotsset{compat=1.17}
+
+% ---------- Enlaces ----------
+\usepackage[hidelinks]{hyperref}
+
+\newcolumntype{Y}{>{\raggedright\arraybackslash}X}
+\renewcommand{\arraystretch}{1.12}
+
+% =====================================================================
+\title{\vspace{-1.2cm}\textbf{Comunicación semántica y evaluación según la NSR-10 de las fracturas sísmicas detectadas con un radar T-SAR biestático en elementos de concreto reforzado}}
+\author{Tomás Rocha Castaño\\
+\small Universidad Nacional de Colombia, Sede Manizales -- Curso de Propagación Electromagnética}
+\date{\small 23 de noviembre de 2026}
+
+\begin{document}
+\maketitle
+\vspace{-0.6cm}
+
+% =====================================================================
+\section{Introducción}
+% =====================================================================
+
+Manizales está en zona de amenaza sísmica alta según el Reglamento Colombiano de Construcción Sismo Resistente NSR-10 ($A_a = A_v = 0{,}25$) \cite{nsr10}. Después de un sismo fuerte hay que decidir en pocas horas qué edificaciones pueden seguir ocupándose, cuáles requieren refuerzo y cuáles deben demolerse. Esa decisión se apoya hoy en la inspección visual \cite{atc20}, que solo ve la superficie: el pañete y los enchapes ocultan fisuras, y una grieta interna no se ve.
+
+Para atacar ese problema, el grupo propuso un radar de apertura sintética terrestre (T-SAR) biestático: una antena de campana emite y otra recibe, alimentadas en modo TE$_{10}$ por un analizador vectorial de redes (VNA) que mide $S_{21}(f)$ en banda S (2,6--3,95~GHz) y banda C (5,85--8,2~GHz). Desplazando las antenas frente al elemento y aplicando \textit{back-projection}, se reconstruye una imagen del interior donde las grietas aparecen como reflectores, porque su permitividad (aire $\varepsilon_r \approx 1$, agua $\varepsilon_r \approx 80$) difiere de la del concreto ($\varepsilon_r \approx 6$ a $9$). La arquitectura del radar, las antenas y la formación de la imagen se describen en el documento del proyecto \cite{proyecto}, y la máquina de barrido que mueve las antenas, en el informe de otro integrante \cite{chapid}. Este informe trata lo que ocurre \emph{después} de formar la imagen.
+
+\subsection{Planteamiento del problema}
+
+Por cada metro cuadrado, el T-SAR mide 201 frecuencias por banda en $101 \times 101$ posiciones, con dos polarizaciones y dos bandas:
+\begin{equation}
+N = 201 \times 10\,201 \times 2 \times 2 = 8\,201\,604 \ \text{muestras complejas} \;\Rightarrow\; \approx 65{,}6\ \text{MB/m}^2 \ \text{(64 bit por muestra)}.
+\label{eq:nmuestras}
+\end{equation}
+Quien decide en el centro de coordinación de la emergencia no necesita esos datos, sino un mensaje corto con significado: \textit{``Columna C-3, piso 1: fractura por cortante en X que corta los estribos, llega al núcleo y compromete cerca del 40\,\% de la sección; no habitar''}. Además, tras un sismo las redes quedan congestionadas o caídas, y los enlaces que sobreviven (LoRa, satélite de banda estrecha) ofrecen de cientos de bit/s a pocos kbit/s. A 1~kbit/s, los datos crudos de un metro cuadrado tardarían unos seis días en llegar.
+
+El problema se complica porque un sismo no produce un solo tipo de daño. Según el elemento, su refuerzo y la configuración del edificio aparecen fracturas por cortante, flexión, aplastamiento, torsión, deslizamiento, pérdida de adherencia o asentamiento, cada una con su propia firma en la imagen del radar, su propia detectabilidad y su propia verificación en la norma. El informe responde dos preguntas, en este orden:
+\begin{enumerate}
+  \item \textbf{Comunicación semántica:} ¿cuál es la información mínima que hay que transmitir para que el receptor tome, para cualquier tipo de fractura, la misma decisión que tomaría con todos los datos, y cómo se mide el éxito cuando importa el significado y no cada bit?
+  \item \textbf{NSR-10:} ¿cómo se interpretan los resultados del T-SAR para cada tipo de fractura dentro de la evaluación de edificaciones existentes de la NSR-10?
+\end{enumerate}
+
+\textbf{Objetivo general:} formular un esquema de comunicación semántica para transmitir el diagnóstico del T-SAR sobre las fracturas sísmicas en elementos de concreto reforzado y relacionarlo con los criterios de la NSR-10. \textbf{Objetivos específicos:} (1) definir los conceptos de comunicación semántica y orientada a tareas; (2) clasificar las fracturas sísmicas y su firma en la imagen del T-SAR; (3) diseñar una trama semántica compacta que las represente; (4) definir métricas semánticas y elegir la modulación del enlace según los muros que debe atravesar, demostrándola en GNU Radio; (5) asociar cada fractura con su verificación en la NSR-10; (6) proponer el marco experimental.
+
+% =====================================================================
+\section{Marco teórico}
+% =====================================================================
+
+\subsection{De Shannon a los tres niveles de Weaver}
+
+Shannon \cite{shannon1948} planteó el problema de reproducir en el destino los símbolos que eligió la fuente, y advirtió que el significado es irrelevante para ese problema. La información de una fuente se mide con la entropía y el límite del canal con la capacidad:
+\begin{equation}
+H(X) = -\sum_{x} p(x)\log_2 p(x) \ \ [\text{bit}], \qquad C = B\log_2(1+\text{SNR}) \ \ [\text{bit/s}].
+\label{eq:shannon}
+\end{equation}
+Bajo este paradigma el sistema se evalúa con la tasa de error de bit (BER), que trata todos los bits como igual de importantes. Weaver \cite{weaver1949} distinguió tres niveles del problema: \textbf{A, técnico} (¿llegan los símbolos?), \textbf{B, semántico} (¿llega el significado?) y \textbf{C, de efectividad} (¿produce la conducta deseada?). Shannon resolvió el nivel A; la comunicación semántica trabaja en el B y la orientada a tareas en el C \cite{strinati2021,gunduz2023}. En el T-SAR, el nivel A sería transmitir el cubo crudo $S_{21}(x,y,f)$ (métrica: BER); el B, la descripción de cada fractura (métrica: exactitud de clasificación y error de parámetros); y el C, la recomendación habitable, uso restringido o no habitable (métrica: costo esperado de las decisiones equivocadas).
+
+
+\subsection{Información y comunicación semántica}
+
+Carnap y Bar-Hillel \cite{carnap1952} midieron la información semántica de un enunciado $s$ por los estados del mundo que excluye: $\text{inf}(s) = -\log_2 m(s)$, con $m(s)$ su probabilidad lógica. ``La columna está o no está fisurada'' tiene $m(s)=1$ e información nula; ``tiene una grieta por cortante de 3~mm que cruza el 40\,\% de la sección'' tiene mucha, aunque ocupe pocos bits.
+
+La comunicación semántica moderna \cite{lan2021,qin2021,kountouris2021} cambia el objetivo de ``reproducir los símbolos'' a ``reproducir el significado''. Sus bloques son: un \textbf{codificador semántico}, que extrae solo lo relevante para la tarea; una \textbf{base de conocimiento compartida} (KB), gracias a la cual un código corto evoca un concepto complejo (si ambos extremos conocen la taxonomía de fracturas de la tabla~\ref{tab:fracturas}, basta enviar el código F1 para decir ``cortante en X''); un \textbf{codificador de canal}, que puede proteger más los campos importantes; y un \textbf{interpretador semántico}, que entrega el significado a la tarea. En los sistemas con aprendizaje profundo, el codificador semántico y el de canal se entrenan juntos (JSCC), como en DeepSC \cite{xie2021} y Deep JSCC \cite{bourtsoulatze2019}.
+
+Cuando el destino es una tarea, el diseño se formula como un cuello de botella de la información \cite{tishby2000,shao2022}. Con $X$ el dato (el cubo $S_{21}$), $Y$ la variable de la tarea (tipo de fractura o decisión) y $Z$ lo transmitido:
+\begin{equation}
+\min_{p(z|x)} \; I(X;Z) - \beta\, I(Z;Y),
+\label{eq:ib}
+\end{equation}
+donde $I$ es la información mutua y $\beta$ fija el compromiso entre comprimir y conservar lo útil. Con las 12 clases de fractura de este trabajo (diez tipos, ``ninguna'' e ``indeterminada''), la entropía del tipo es como máximo $\log_2 12 \approx 3{,}6$~bit, y la de una decisión de tres valores (verde, amarillo, rojo) $\log_2 3 \approx 1{,}58$~bit, sin importar el tamaño del dato crudo. Como la BER no distingue el bit irrelevante del que cambia la decisión, se usan las métricas de la tabla~\ref{tab:metricas}.
+
+\begin{table}[htb]
+\centering\small
+\caption{Métricas por nivel de comunicación.}
+\label{tab:metricas}
+\begin{tabularx}{\textwidth}{l l Y}
+\toprule
+\textbf{Nivel} & \textbf{Métrica} & \textbf{Definición} \\
+\midrule
+A & BER, FER & Fracción de bits o tramas con error. \\
+B & Exactitud, puntaje $F_1$ por clase & Fracción de mensajes con el tipo de fractura correcto; el puntaje $F_1$ combina precisión y exhaustividad de cada clase. \\
+B & RMSE de parámetros & Error de ancho, profundidad y porcentaje de sección recuperados. \\
+C & Distorsión semántica & $D_s = \sum_{y,\hat{y}} P(y)\,P(\hat{y}|y)\,c(y,\hat{y})$, con matriz de costos asimétrica $c$. \\
+Todos & Compresión, edad de la información & Bits crudos sobre bits enviados; $\Delta(t) = t - u(t)$, antigüedad del último diagnóstico recibido \cite{kaul2012}. \\
+\bottomrule
+\end{tabularx}
+\end{table}
+
+\subsection{Modulación digital y diagrama de constelación}
+\label{sec:modteoria}
+
+En el nivel A, los bits viajan sobre una portadora. Cualquier señal pasabanda se escribe con una componente en fase (I, sobre el coseno) y una en cuadratura (Q, sobre el seno):
+\begin{equation}
+s(t) = I(t)\cos(2\pi f_c t) - Q(t)\sin(2\pi f_c t),
+\label{eq:iq}
+\end{equation}
+y cada símbolo se representa como un punto $(I,Q)$ en el \emph{diagrama de constelación}. En las modulaciones por conmutación de fase (PSK) los símbolos se reparten sobre un círculo: BPSK usa 2 fases (1~bit/símbolo), QPSK 4 (2~bit/símbolo) y $M$-PSK en general $\log_2 M$ bits por símbolo. Cuantos más símbolos tiene la constelación, más juntos quedan y menos ruido se necesita para confundirlos. La modulación MSK (\textit{minimum shift keying}) es una FSK de fase continua y envolvente constante: en lugar de puntos fijos, su trayectoria en el plano I/Q es un arco continuo, lo que le da un espectro compacto y buena tolerancia al multitrayecto.
+
+\subsection{Fracturas sísmicas en elementos de concreto reforzado}
+
+Las fracturas que deja un sismo dependen del esfuerzo que domina en cada elemento \cite{fema306,atc20}. La figura~\ref{fig:fracturas} muestra los patrones típicos y la tabla~\ref{tab:fracturas} resume su causa y su nivel de riesgo. Cada tipo recibe un código (F1 a F10) que forma parte de la base de conocimiento compartida.
+
+\begin{figure}[htb]
+\centering
+\begin{tikzpicture}[scale=0.78,
+  elem/.style={fill=gray!12, draw=black, thick},
+  gr/.style={red!70!black, very thick, decorate, decoration={random steps, segment length=3pt, amplitude=0.9pt}},
+  var/.style={gray!70, line width=1pt},
+  lab/.style={font=\scriptsize, align=center, text width=2.6cm}]
+  % ---------- Fila 1 ----------
+  % F1 Cortante en X
+  \begin{scope}[shift={(0,0)}]
+    \draw[elem] (0,0) rectangle (1.2,3);
+    \draw[gr] (0.05,0.6) -- (1.15,2.4); \draw[gr] (1.15,0.6) -- (0.05,2.4);
+    \node[lab] at (0.6,-0.45) {F1. Cortante en X};
+  \end{scope}
+  % F2 Flexion
+  \begin{scope}[shift={(3.3,0)}]
+    \draw[elem] (0,0) rectangle (1.2,3);
+    \foreach \y in {0.25,0.55,0.85} \draw[gr] (0,\y) -- (0.5,\y);
+    \foreach \y in {0.4,0.7} \draw[gr] (1.2,\y) -- (0.75,\y);
+    \foreach \y in {2.75,2.45} \draw[gr] (0,\y) -- (0.45,\y);
+    \draw[gr] (1.2,2.6) -- (0.75,2.6);
+    \node[lab] at (0.6,-0.45) {F2. Flexión en los extremos};
+  \end{scope}
+  % F3 Aplastamiento
+  \begin{scope}[shift={(6.6,0)}]
+    \draw[elem] (0,0) rectangle (1.2,3);
+    \fill[red!15] (0.02,0.1) rectangle (1.18,0.85);
+    \foreach \x in {0.15,0.4,0.65,0.9} {\draw[gr] (\x,0.15) -- (\x+0.2,0.8); \draw[gr] (\x+0.2,0.15) -- (\x,0.8);}
+    \draw[gray!60!black, line width=1.2pt] (0.15,0) .. controls (-0.25,0.45) .. (0.15,0.95) -- (0.15,3);
+    \draw[gray!60!black, line width=1.2pt] (1.05,0) .. controls (1.45,0.45) .. (1.05,0.95) -- (1.05,3);
+    \node[lab] at (0.6,-0.45) {F3. Aplastamiento y pandeo};
+  \end{scope}
+  % F4 Columna corta
+  \begin{scope}[shift={(9.9,0)}]
+    \fill[orange!20] (-0.9,0) rectangle (0,1.9); \fill[orange!20] (1.2,0) rectangle (2.1,1.9);
+    \foreach \y in {0.3,0.6,...,1.8} {\draw[orange!60!black, thin] (-0.9,\y) -- (0,\y); \draw[orange!60!black, thin] (1.2,\y) -- (2.1,\y);}
+    \draw[elem] (0,0) rectangle (1.2,3);
+    \draw[gr] (0.05,2.0) -- (1.15,2.95); \draw[gr] (1.15,2.0) -- (0.05,2.95);
+    \node[lab] at (0.6,-0.45) {F4. Columna corta (cautiva)};
+  \end{scope}
+  % F5 Nodo
+  \begin{scope}[shift={(13.4,0)}]
+    \fill[gray!12] (0.35,0) rectangle (0.95,3); \fill[gray!12] (-0.45,1.2) rectangle (1.75,1.8);
+    \draw[thick] (0.35,0) -- (0.35,1.2) -- (-0.45,1.2) -- (-0.45,1.8) -- (0.35,1.8) -- (0.35,3);
+    \draw[thick] (0.95,0) -- (0.95,1.2) -- (1.75,1.2) -- (1.75,1.8) -- (0.95,1.8) -- (0.95,3);
+    \draw[gr] (0.37,1.22) -- (0.93,1.78); \draw[gr] (0.93,1.22) -- (0.37,1.78);
+    \node[lab] at (0.65,-0.45) {F5. Nodo viga--columna};
+  \end{scope}
+  % ---------- Fila 2 ----------
+  % F6 Torsion
+  \begin{scope}[shift={(0,-4.5)}]
+    \draw[elem] (-0.3,1.0) rectangle (1.6,2.0);
+    \foreach \x in {-0.15,0.3,0.75,1.2} \draw[gr] (\x,1.05) -- (\x+0.35,1.95);
+    \draw[-{Latex}, thick] (1.75,1.1) arc (-60:60:0.45);
+    \node[lab] at (0.65,-0.45) {F6. Torsión (helicoidal)};
+  \end{scope}
+  % F7 Deslizamiento
+  \begin{scope}[shift={(3.2,-4.5)}]
+    \fill[gray!35] (-0.2,0) rectangle (1.6,0.3);
+    \draw[elem] (0,0.3) rectangle (1.4,3);
+    \draw[gr] (0,0.42) -- (1.4,0.42);
+    \draw[-{Latex}, thick] (0.2,2.7) -- (1.2,2.7);
+    \node[lab] at (0.7,-0.45) {F7. Deslizamiento en junta};
+  \end{scope}
+  % F8 Adherencia
+  \begin{scope}[shift={(6.6,-4.5)}]
+    \draw[elem] (0,0) rectangle (1.2,3);
+    \draw[var] (0.22,0) -- (0.22,3); \draw[var] (0.98,0) -- (0.98,3);
+    \draw[var] (0.3,0.3) -- (0.3,1.6); \draw[var] (0.9,0.3) -- (0.9,1.6);
+    \draw[gr] (0.12,0.3) -- (0.12,1.6); \draw[gr] (1.08,0.3) -- (1.08,1.6);
+    \node[font=\tiny] at (0.6,1.85) {traslapo};
+    \node[lab] at (0.6,-0.45) {F8. Adherencia y empalmes};
+  \end{scope}
+  % F9 Asentamiento
+  \begin{scope}[shift={(9.7,-4.5)}]
+    \draw[elem] (0,0.3) rectangle (1.8,3);
+    \draw[gr] (0.15,2.85) -- (0.15,2.5) -- (0.5,2.5) -- (0.5,2.0) -- (0.85,2.0) -- (0.85,1.5) -- (1.2,1.5) -- (1.2,1.0) -- (1.55,1.0) -- (1.55,0.4);
+    \draw[-{Latex}, very thick] (1.6,0.25) -- (1.6,-0.15);
+    \node[lab] at (0.9,-0.45) {F9. Asentamiento diferencial};
+  \end{scope}
+  % F10 Mamposteria
+  \begin{scope}[shift={(13.2,-4.5)}]
+    \fill[gray!30] (0,0) rectangle (0.25,3); \fill[gray!30] (1.55,0) rectangle (1.8,3); \fill[gray!30] (0,2.7) rectangle (1.8,3);
+    \fill[orange!20] (0.25,0) rectangle (1.55,2.62);
+    \draw[gr] (0.3,0.1) -- (1.5,2.55); \draw[gr] (1.5,0.1) -- (0.3,2.55);
+    \draw[red!70!black, thick] (0.25,2.64) -- (1.55,2.64);
+    \node[lab] at (0.9,-0.45) {F10. Mampostería de relleno};
+  \end{scope}
+\end{tikzpicture}
+\caption{Patrones típicos de fractura sísmica (rojo). Gris: concreto; naranja: mampostería. Esquemas sin escala.}
+\label{fig:fracturas}
+\end{figure}
+
+\begin{table}[htb]
+\centering\footnotesize
+\caption{Fracturas sísmicas consideradas: causa, elementos afectados y riesgo.}
+\label{tab:fracturas}
+\begin{tabularx}{\textwidth}{l l Y l}
+\toprule
+\textbf{Cód.} & \textbf{Tipo} & \textbf{Causa y elementos} & \textbf{Riesgo} \\
+\midrule
+F1 & Cortante en X & Cortantes alternados en columnas, muros y vigas con poco refuerzo transversal; falla frágil & Crítico \\
+F2 & Flexión & Momentos en extremos de columnas, vigas y nodos; en columnas indica que no se cumplió columna fuerte--viga débil & Moderado a alto \\
+F3 & Aplastamiento & Compresión excesiva en la base de columnas: el concreto se tritura, el recubrimiento salta y las varillas se pandean & Crítico \\
+F4 & Columna corta & Muros de relleno parciales o ventanas altas reducen la altura libre y concentran el cortante en el tramo libre & Crítico \\
+F5 & Nodo viga--columna & Cortante en el nodo por falta de estribos dentro de él o por nodo débil frente a las vigas & Crítico \\
+F6 & Torsión & Planta irregular o asimétrica; grietas helicoidales en columnas de esquina y vigas de borde & Alto \\
+F7 & Deslizamiento & Cortante en juntas de construcción (juntas frías) de muros y columnas, con poco acero que cruce la junta & Alto \\
+F8 & Adherencia y empalmes & Traslapos cortos o en zona de rótula; grietas longitudinales a lo largo de las varillas & Alto \\
+F9 & Asentamiento diferencial & Falla de la cimentación o del suelo (licuación, ladera); grietas escalonadas que se repiten piso a piso & Severo (global) \\
+F10 & Mampostería de relleno & Interacción del muro con el pórtico; grietas en X y separación muro--pórtico & Bajo para el pórtico \\
+\bottomrule
+\end{tabularx}
+\end{table}
+
+\subsection{Detectabilidad según la geometría de la grieta}
+
+El T-SAR mira la cara del elemento. Una grieta se modela como una placa de lado $L$ cuyo plano forma un ángulo $\theta$ con esa cara. Como en el documento del proyecto \cite{proyecto}, la geometría (antenas separadas $s \approx 25$~cm) se trata como cuasi-monostática y se usa la sección transversal de radar monostática, que cae con la inclinación según:
+\begin{equation}
+\frac{\sigma(\theta)}{\sigma(0)} = \left[\frac{\sin(k_c L \sin\theta)}{k_c L \sin\theta}\right]^2 \cos^2\theta, \qquad k_c = \frac{2\pi}{\lambda_c}.
+\label{eq:lobulo}
+\end{equation}
+Con $L = 10$~cm y $\lambda_c = 34$~mm (banda S en concreto con $\varepsilon_r = 7$), el primer nulo está en $\theta \approx 9{,}8^\circ$ (figura~\ref{fig:lobulo}), lo que da un lóbulo especular de unos $\lambda_c/L \approx 20^\circ$ entre nulos, como en \cite{proyecto}. Las grietas paralelas a la cara (delaminación, recubrimiento separado en F3 y F8) devuelven un eco especular fuerte. Las que cruzan el espesor casi perpendiculares a la cara (F1, F2, F6, F7) devuelven poco eco especular y se detectan por la difracción en sus bordes, por la interrupción o el desplazamiento de las hipérbolas de las varillas y estribos que cortan, y por su traza en el C-scan. Por eso se mide con las dos polarizaciones y en las dos bandas. En adelante, $\theta$ designa siempre esta inclinación fuera del plano; la orientación de la traza dentro de la cara (por ejemplo, $45^\circ$ en F1) se designa $\psi$.
+
+\begin{figure}[htb]
+\centering
+\begin{tikzpicture}
+\begin{axis}[width=0.6\textwidth, height=3.6cm,
+  xlabel={Inclinación $\theta$ de la grieta respecto a la cara ($^\circ$)}, ylabel={$\sigma(\theta)/\sigma(0)$ (dB)},
+  xmin=0, xmax=60, ymin=-50, ymax=2, grid=major, grid style={gray!25},
+  tick label style={font=\footnotesize}, label style={font=\footnotesize}]
+\addplot[blue, thick, domain=0.05:60, samples=400]
+  {10*log10( (sin(deg(18.48*sin(x)))/(18.48*sin(x)))^2*(cos(x))^2 + 1e-6 )};
+\draw[dashed, red!70!black] (axis cs:9.8,-50) -- (axis cs:9.8,2);
+\node[font=\scriptsize, anchor=west, red!70!black] at (axis cs:10.5,-6) {primer nulo $\approx 9{,}8^\circ$};
+\node[font=\scriptsize, anchor=west, align=left] at (axis cs:28,-10) {F3, F8 (delaminación): $\theta \approx 0^\circ$\\F1, F2, F6, F7: $\theta$ grande, solo bordes};
+\end{axis}
+\end{tikzpicture}
+\caption{Caída del eco especular de una grieta de 10~cm con su inclinación, a 3,3~GHz en concreto (ecuación~\ref{eq:lobulo}).}
+\label{fig:lobulo}
+\end{figure}
+
+\subsection{Reglamento NSR-10}
+
+La NSR-10 (Decreto 926 de 2010, Ley 400 de 1997) \cite{nsr10,ley400} se usa en dos niveles. El \textbf{capítulo A.10} rige la evaluación de edificaciones existentes: la resistencia calculada se afecta por $\phi_c$ (calidad del diseño y la construcción) y $\phi_e$ (estado de la edificación), calificados como bueno, regular o malo (1,0; 0,8; 0,6), y se compara con la solicitación mediante el índice de sobreesfuerzo; incluye la reparación de edificaciones dañadas por sismos. El \textbf{título C} (concreto, basado en ACI 318) da la verificación de cada mecanismo, y otros títulos cubren cimentaciones (H) y mampostería (D). Para el cortante, que gobierna las fracturas F1, F4 y F5:
+\begin{equation}
+V_n = V_c + V_s, \qquad V_c = 0{,}17\,\lambda \sqrt{f'_c}\, b_w\, d, \qquad V_s = \frac{A_v\, f_{yt}\, d}{s}, \qquad \phi = 0{,}75,
+\label{eq:cortante}
+\end{equation}
+con $f'_c$ en MPa, $b_w$ el ancho, $d$ la altura efectiva, $A_v$ el área de las ramas del estribo, $f_{yt}$ su fluencia y $s$ su separación. Otros datos que se usan son la amenaza y los grupos de uso (A.2), el recubrimiento mínimo de 40~mm en columnas y vigas interiores (C.7.7) y la clasificación de inspección rápida verde, amarillo y rojo de ATC-20 \cite{atc20}. Como referencias de ancho de grieta, ACI 224R \cite{aci224} considera tolerables unos 0,41~mm en aire seco, y FEMA 306 \cite{fema306} gradúa la severidad sísmica según el ancho y el modo de falla. El radar en concreto está reconocido como ensayo no destructivo en ACI 228.2R \cite{aci228} y ASTM D6432 \cite{astmd6432}.
+
+% =====================================================================
+\section{Descripción de lo que se va a trabajar}
+% =====================================================================
+
+\subsection{Parte 1: comunicación semántica de la salida del T-SAR}
+
+La figura~\ref{fig:arquitectura} muestra la cadena. El T-SAR y su PC de control, que va en el carro con el VNA junto al elemento inspeccionado \cite{proyecto}, forman la imagen, clasifican cada fractura y extraen su descripción; solo esa descripción cruza el canal degradado hasta el centro de coordinación. El volumen 3D de la figura usa la rejilla de píxeles de 5~mm del documento del proyecto sobre 1~m $\times$ 1~m $\times$ 40~cm: $200 \times 200 \times 80 = 3{,}2$ millones de vóxeles complejos de 64~bit, es decir, 25,6~MB.
+
+\begin{figure}[htb]
+\centering
+\begin{tikzpicture}[scale=0.92, transform shape,
+  bloque/.style={draw, rounded corners, fill=blue!6, minimum height=1.1cm, text width=2.1cm, align=center, font=\footnotesize},
+  canal/.style={draw, fill=red!8, minimum height=1.1cm, text width=2.1cm, align=center, font=\footnotesize},
+  kb/.style={draw, dashed, rounded corners, fill=green!8, minimum height=0.7cm, text width=3.6cm, align=center, font=\scriptsize},
+  flecha/.style={-{Latex}, thick},
+  etiqueta/.style={above, font=\scriptsize, fill=white, inner sep=1pt}]
+  \node[bloque] (tsar) at (0,0) {T-SAR\\$S_{21}(x,y,f)$};
+  \node[bloque] (img)  at (3.7,0) {Formación de imagen (\textit{back-projection})};
+  \node[bloque] (sem)  at (7.4,0) {Codificador semántico (F1--F10)};
+  \node[bloque] (cc)   at (11.1,0) {Codificador de canal};
+  \node[canal]  (ch)   at (11.1,-2.7) {Canal post-sismo (baja tasa, ruido)};
+  \node[bloque] (dc)   at (7.4,-2.7) {Decodificador de canal};
+  \node[bloque] (isem) at (3.7,-2.7) {Interpretador semántico};
+  \node[bloque, fill=orange!12] (nsr) at (0,-2.7) {Motor de decisión NSR-10};
+  \node[font=\footnotesize] (dec) at (0,-4.2) {Verde / Amarillo / Rojo};
+  \draw[flecha] (tsar) -- node[etiqueta] {65,6 MB} (img);
+  \draw[flecha] (img)  -- node[etiqueta] {25,6 MB} (sem);
+  \draw[flecha] (sem)  -- node[etiqueta] {60 bit} (cc);
+  \draw[flecha] (cc) -- (ch);
+  \draw[flecha] (ch) -- (dc);
+  \draw[flecha] (dc) -- (isem);
+  \draw[flecha] (isem) -- (nsr);
+  \draw[flecha] (nsr) -- (dec);
+  \node[kb] (kbtx) at (7.4,1.6) {Base de conocimiento (transmisor)};
+  \node[kb] (kbrx) at (4.6,-4.4) {Base de conocimiento (receptor)};
+  \draw[dashed, -{Latex}] (kbtx) -- (sem);
+  \draw[dashed, -{Latex}] (kbrx.north -| isem.south) -- (isem.south);
+  \begin{scope}[on background layer]
+    \node[draw=gray, dotted, fit=(tsar)(img)(sem)(cc), inner sep=6pt,
+          label={[font=\scriptsize, gray]above left:Procesamiento en sitio}] {};
+    \node[draw=gray, dotted, fit=(dc)(isem)(nsr), inner sep=6pt,
+          label={[font=\scriptsize, gray]above left:Centro de coordinación}] {};
+  \end{scope}
+\end{tikzpicture}
+\caption{Arquitectura propuesta. Las dos bases de conocimiento contienen la misma versión de la taxonomía F1--F10, la codificación de campos, los criterios NSR-10 y los parámetros de calibración ($\varepsilon_r$, $\tan\delta$).}
+\label{fig:arquitectura}
+\end{figure}
+
+\textbf{Firma de cada fractura y extractor semántico.} El codificador semántico clasifica cada reflector según su firma en la imagen (tabla~\ref{tab:firmas}). Como línea base se usa un extractor por reglas: contorno del C-scan a $-6$~dB, orientación dominante $\psi$ con la transformada de Hough, profundidad en el B-scan, signo de la fase en el máximo, que da el signo del coeficiente de reflexión concreto--grieta $R$ (seca $R \approx +0{,}45$, húmeda $R \approx -0{,}54$), estado de las hipérbolas de las varillas e inversión de $|\Gamma_w|$, el coeficiente de la capa delgada de ancho $w$ \cite{proyecto}, para el ancho. F4, F5, F9 y F10 necesitan además la ubicación del elemento (altura libre, nodo, piso, muro de relleno), que el operador registra al iniciar el barrido. Como extensión se propone una red convolucional entrenada con imágenes simuladas en gprMax, que resuelve el problema~\eqref{eq:ib}.
+
+\begin{table}[htb]
+\centering\footnotesize
+\caption{Firma de cada fractura en la imagen del T-SAR y detectabilidad esperada.}
+\label{tab:firmas}
+\begin{tabularx}{\textwidth}{l Y l}
+\toprule
+\textbf{Cód.} & \textbf{Firma en B-scan y C-scan} & \textbf{Detectabilidad} \\
+\midrule
+F1 & Dos bandas inclinadas cerca de $45^\circ$ que se cruzan en el C-scan; difracción de bordes a varias profundidades; estribos cortados & Media (mejor en pol. cruzada) \\
+F2 & Trazas cortas perpendiculares al eje, concentradas en los extremos y en la cara traccionada; profundidad creciente hacia el núcleo & Baja si la grieta se cerró \\
+F3 & Dispersión caótica sin reflector definido en la base, eco fuerte del recubrimiento separado, hipérbolas deformadas o interrumpidas & Alta \\
+F4 & Firma de F1 limitada al tramo libre sobre el muro de relleno & Media \\
+F5 & Reflector continuo en X dentro del nodo; hipérbolas de las varillas de la viga desplazadas & Media \\
+F6 & Familia de trazas paralelas inclinadas en caras opuestas con sentido contrario (hélice) & Media \\
+F7 & Traza horizontal continua a la altura de la junta; varillas que cruzan la junta desplazadas & Baja a media \\
+F8 & Reflectores paralelos a las varillas en la zona de traslapo, con eco fuerte si el recubrimiento se separa & Alta \\
+F9 & Reflectores verticales o escalonados que se repiten en el mismo eje en varios pisos & Media (requiere varios pisos) \\
+F10 & Grietas en X en el muro de relleno, sin reflectores en columnas y vigas vecinas & Alta \\
+\bottomrule
+\end{tabularx}
+\end{table}
+
+\textbf{Trama semántica.} La tabla~\ref{tab:trama} define los campos. Se envía una trama por cada fractura; si un elemento tiene más de una (por ejemplo F1 con F3), el bit ``continúa'' indica que sigue otra trama del mismo elemento. Se envía la trama completa y no solo la decisión para que el ingeniero pueda auditar la recomendación. El campo de decisión reserva un cuarto código, ``ensayo adicional'', para los casos en que el T-SAR no basta.
+
+\begin{table}[htb]
+\centering\small
+\caption{Campos de la trama semántica por fractura (propuesta de este trabajo).}
+\label{tab:trama}
+\begin{tabularx}{\textwidth}{l c Y | l c Y}
+\toprule
+\textbf{Campo} & \textbf{Bits} & \textbf{Valores} & \textbf{Campo} & \textbf{Bits} & \textbf{Valores} \\
+\midrule
+Continúa & 1 & Otra fractura del mismo elemento & Profundidad $z$ & 6 & 0--63 cm, paso 1 cm \\
+Piso & 4 & 0--15 & Posición vs. refuerzo & 2 & Recubrimiento, alcanza acero, núcleo \\
+Elemento (eje) & 8 & 256 por piso & Sección afectada $p$ & 7 & 0--100\,\% \\
+Tipo de elemento & 3 & Columna, viga, muro, nodo, mampostería, losa, cimentación & Hipérbolas de varillas & 2 & Íntegras, deformadas, interrumpidas \\
+Tipo de fractura & 4 & F1--F10, ninguna, indeterminada & Confianza & 4 & 16 niveles \\
+Orientación $\psi$ & 4 & 16 niveles de $11{,}25^\circ$ & Decisión & 2 & Verde, amarillo, rojo, ensayo adicional \\
+Humedad & 2 & Seca ($R>0$), húmeda ($R<0$), indeterminada & CRC-8 & 8 & Detección de errores \\
+Clase de ancho $w$ & 3 & $\le 0{,}4$; 0,4--1; 1--2; 2--3; 3--5; $>5$ mm & & & \\
+\midrule
+\multicolumn{6}{>{\raggedright\arraybackslash}p{\dimexpr\textwidth-2\tabcolsep\relax}}{\textbf{Total: 60 bits (caben en 8 bytes).} Ejemplo: piso 1, C-3, columna, F1, $\psi = 45^\circ$, seca, 2--3 mm, 22 cm, núcleo, 40\,\%, hipérbolas interrumpidas, rojo.} \\
+\bottomrule
+\end{tabularx}
+\end{table}
+
+La figura~\ref{fig:volumen} compara lo que habría que enviar en cada nivel y el tiempo a 1~kbit/s (un enlace LoRa con SF12 y 125~kHz da unos 293~bit/s, unas tres veces más lento). La compresión entre el dato crudo y una trama de 8~bytes es:
+\begin{equation}
+\rho = 65\,612\,832\ \text{B} \,/\, 8\ \text{B} \approx 8{,}2 \times 10^{6} \;\; (\approx 69\ \text{dB}).
+\label{eq:compresion}
+\end{equation}
+Aunque un elemento tenga varias fracturas, cada una suma solo 8~bytes. La compresión no reproduce los datos; es posible porque el receptor necesita el significado y comparte la base de conocimiento que da sentido a cada código. Estas cifras no incluyen el código de canal: con un código de tasa 1/2, la trama ocupa 120~bit en el aire (0,12~s a 1~kbit/s) y $\rho$ baja 3~dB, a unos 66~dB.
+
+\begin{figure}[htb]
+\centering
+\begin{tikzpicture}
+\begin{axis}[
+  xbar, width=0.7\textwidth, height=3.4cm,
+  xmode=log, log basis x=10, xmin=1, xmax=1e12,
+  xlabel={Bits (escala logarítmica)},
+  symbolic y coords={dec,trama,vol,cubo},
+  ytick={dec,trama,vol,cubo}, yticklabels={Decisión (C),Trama semántica (B--C),Volumen 3D (A--B),Cubo crudo (A)},
+  y tick label style={font=\footnotesize},
+  x tick label style={font=\footnotesize}, xlabel style={font=\footnotesize},
+  bar width=9pt, enlarge y limits=0.2,
+  nodes near coords, nodes near coords style={font=\scriptsize, anchor=west},
+  point meta=explicit symbolic]
+\addplot[fill=blue!35, draw=blue!60!black] coordinates {
+  (5.249e8,cubo) [65,6 MB: 6,1 días]
+  (2.048e8,vol) [25,6 MB: 2,4 días]
+  (60,trama) [60 bit: 0,06 s]
+  (1.58,dec) [1,58 bit]
+};
+\end{axis}
+\end{tikzpicture}
+\caption{Volumen en cada nivel de Weaver y tiempo de transmisión a 1~kbit/s. El cubo y el volumen 3D son por metro cuadrado; la trama y la decisión, por fractura.}
+\label{fig:volumen}
+\end{figure}
+
+\textbf{Costo semántico.} Declarar habitable un elemento que debía demolerse puede costar vidas; lo contrario cuesta dinero. Se propone una matriz de costos relativos $c(y,\hat{y})$, ajustable por el ingeniero, con filas para el estado real y columnas para la decisión (verde, amarillo, rojo): verde real $(0, 1, 3)$, amarillo real $(5, 0, 1)$ y rojo real $(50, 10, 0)$. Con ella, los campos ``tipo de fractura'' y ``decisión'' reciben más protección de canal que los demás (protección desigual de errores), y las clases críticas (F1, F3, F4, F5) se priorizan en la cola de transmisión.
+
+
+\subsection{Parte 1 (nivel A): modulación del enlace según los muros que atraviesa}
+\label{sec:mod}
+
+La trama sale por radio desde el equipo que está junto al elemento inspeccionado, dentro de la edificación, de modo que antes de llegar al exterior atraviesa muros, columnas y losas. Esos elementos fijan la calidad del enlace y, con ella, la modulación que conviene (sección~\ref{sec:modteoria}). Tres propiedades importan: la \textbf{atenuación} (con $\varepsilon_r = 7$ y $\tan\delta = 0{,}1$, el concreto pierde unos 79~dB/m a 3,3~GHz y unos 22~dB/m a 915~MHz, así que cada muro grueso resta SNR), el \textbf{multitrayecto} (una pared muy reforzada genera reflexiones múltiples en las varillas y los estribos) y la \textbf{humedad} (el agua eleva las pérdidas del concreto y baja aún más la SNR). A menor SNR y mayor multitrayecto conviene una constelación de menor orden, con los puntos más separados, que tolera más ruido antes de confundir símbolos (tabla~\ref{tab:modulacion}). Si el enlace es LoRa, la modulación ya viene fijada (espectro ensanchado por chirp, CSS); la elección de la tabla~\ref{tab:modulacion} aplica a un enlace de radio definido por software, como el de la demostración en GNU Radio.
+
+\begin{table}[htb]
+\centering\small
+\caption{Elección de la modulación según los muros que atraviesa el enlace. Para 8-PSK, el valor equivalente por símbolo es $E_s/N_0 \approx 14{,}8$~dB.}
+\label{tab:modulacion}
+\begin{tabularx}{\textwidth}{l c c Y}
+\toprule
+\textbf{Modulación} & \textbf{bit/símbolo} & \textbf{$E_b/N_0$ para BER $=10^{-3}$} & \textbf{Trayecto en el que conviene} \\
+\midrule
+BPSK & 1 & $6{,}8$~dB & Muros gruesos ($>30$~cm), muy reforzados o húmedos: baja SNR; es la más robusta. \\
+QPSK & 2 & $6{,}8$~dB & Paredes delgadas y secas con buena SNR: duplica la tasa con la misma robustez de bit. \\
+8-PSK & 3 & $10{,}0$~dB & Solo con SNR alta; en concreto rara vez se justifica. \\
+MSK & 1 & $\approx 6{,}8$~dB & Paredes con mucho refuerzo y multitrayecto: envolvente constante y espectro compacto. \\
+\bottomrule
+\end{tabularx}
+\end{table}
+
+Para un equipo dentro de una edificación de pórticos, con columnas y muros de 30 a 50~cm muy reforzados y enlaces degradados tras el sismo, se elige \textbf{BPSK} por su robustez, con \textbf{MSK} como alternativa cuando domina el multitrayecto. La elección se demuestra con dos diagramas de flujo de GNU Radio, que corren en el navegador con GNU Radio World \cite{gnuradioworld}. Ambos usan símbolos de energía media unitaria, un filtro de raíz de coseno alzado ($\alpha = 0{,}35$, 4 muestras y 11 símbolos de duración) de energía unitaria, ruido AWGN de amplitud $1/\sqrt{E_s/N_0}$ y un filtro adaptado que entrega una muestra por símbolo. Las figuras~\ref{fig:const_bpsk} y~\ref{fig:const_comp} salen de una simulación en Python de la misma cadena, comprobada contra los bloques de GNU Radio 3.10.
+
+El primero (\texttt{1\_trama\_semantica\_bpsk.grc}) repite en BPSK la trama F1 de 60 bits de la tabla~\ref{tab:trama}, con su CRC-8, y mide la BER en vivo. La figura~\ref{fig:const_bpsk} muestra que a $E_b/N_0 = 10$~dB los dos símbolos quedan bien separados en $I = \pm 1$; a 4~dB las nubes llegan al umbral $I = 0$ y se equivoca cerca de 1 bit de cada 80; a 0~dB se traslapan y la BER sube al 7,8\,\%. Son los valores de la curva teórica de la figura~\ref{fig:fer}.
+
+\begin{figure}[htb]
+\centering
+\includegraphics[width=0.75\textwidth]{fig5_bpsk_ruido.pdf}
+\caption{Trama F1 en BPSK recibida con $E_b/N_0 = 10$, 4 y 0~dB (2000 tramas por valor; se grafican 1200 símbolos; cruces rojas: símbolos ideales).}
+\label{fig:const_bpsk}
+\end{figure}
+
+El segundo (\texttt{2\_comparador\_modulaciones.grc}) envía símbolos aleatorios con código Gray por BPSK, QPSK y 8-PSK con el mismo ruido, es decir, el mismo $E_s/N_0$; QPSK queda así con 3~dB menos de $E_b/N_0$ y 8-PSK con 4,8~dB menos. La figura~\ref{fig:const_comp} confirma la tabla~\ref{tab:modulacion}: con $E_s/N_0 = 7$~dB, BPSK se equivoca en menos de 1 símbolo de cada 1000, QPSK en 1 de cada 40 y 8-PSK en casi 1 de cada 4, porque sus ocho puntos están más juntos y las nubes se traslapan. Por eso, en el canal degradado de un concreto grueso y reforzado, BPSK (o MSK) es la opción adecuada.
+
+\begin{figure}[htb]
+\centering
+\includegraphics[width=0.75\textwidth]{fig6_comparador.pdf}
+\caption{BPSK, QPSK y 8-PSK con el mismo ruido ($E_s/N_0 = 7$~dB; 60\,000 símbolos por modulación). Cada panel indica el $E_b/N_0$ equivalente y la tasa de error de símbolo (SER) medida y teórica.}
+\label{fig:const_comp}
+\end{figure}
+
+\subsection{Parte 2: interpretación de cada fractura según la NSR-10}
+\label{sec:nsr}
+
+El motor de decisión es una herramienta de apoyo; la decisión final es del ingeniero estructural. Para cada trama recibida:
+\begin{enumerate}
+  \item Clasificar la edificación por grupo de uso (A.2.5) y amenaza ($A_a = A_v = 0{,}25$ en Manizales). Para el grupo IV (hospitales y otras indispensables, A.12) un amarillo se trata como rojo.
+  \item Ubicar la grieta respecto a la capa de varillas, que se localiza con el vértice de sus hipérbolas. Con una resolución en profundidad de 4,2~cm en banda S y 2,4~cm en banda C, un umbral fijo como el recubrimiento mínimo de 40~mm (C.7.7) no se mide directamente \cite{proyecto}; el valor de C.7.7 sirve para comprobar el recubrimiento medido.
+  \item Aplicar la verificación y el criterio del tipo de fractura (tabla~\ref{tab:nsr}).
+  \item Calificar $\phi_e$ (A.10) por la peor fractura de los elementos principales: 0,6 si hay algún rojo, 0,8 si hay algún amarillo y 1,0 si solo hay verdes. Esta correspondencia es una propuesta de este trabajo; la NSR-10 deja la calificación al ingeniero.
+  \item Calcular la resistencia efectiva con $\phi_c$ y $\phi_e$ y el índice de sobreesfuerzo, y emitir la recomendación.
+\end{enumerate}
+
+\begin{table}[htb]
+\centering\footnotesize
+\caption{Verificación NSR-10 y criterio de decisión propuesto para cada fractura. Los numerales son indicativos y deben confirmarse en el texto vigente de la norma.}
+\label{tab:nsr}
+\begin{tabularx}{\textwidth}{l >{\raggedright\arraybackslash}p{3.6cm} Y Y}
+\toprule
+\textbf{Cód.} & \textbf{Verificación NSR-10} & \textbf{Rojo (no habitable)} & \textbf{Amarillo / verde} \\
+\midrule
+F1 & C.11 ($V_c$, $V_s$); C.21.6.5 ($V_c = 0$ en rótula) & Alcanza el núcleo con $p \ge 40$\,\% en varias columnas del piso, o estribos cortados & Amarillo si alcanza el acero con $p < 40$\,\%; verde si solo recubrimiento \\
+F2 & C.10; C.21.6.2 (columna fuerte--viga débil) & En ambos extremos de varias columnas de un piso (mecanismo de piso) & Amarillo en columnas aisladas o vigas con $w > 0{,}4$ mm; verde en vigas con $w \le 0{,}4$ mm \\
+F3 & C.10.3.6 (carga axial); C.21.6.4 (confinamiento) & Núcleo triturado o varillas pandeadas (hipérbolas interrumpidas) & Amarillo si solo saltó el recubrimiento \\
+F4 & C.21.6.5 con la altura libre real; A.3 (irregularidades) & Cualquier F1 que alcance el refuerzo & Amarillo si solo recubrimiento; separar el muro de relleno \\
+F5 & C.21.7 (cortante en el nodo con $1{,}7$, $1{,}25$ o $1{,}0\sqrt{f'_c}\,A_j$) & Reflector continuo que separa el nodo & Amarillo si las fisuras no son continuas \\
+F6 & C.11.5 (torsión); A.3.3 (irregularidad torsional) & Grietas helicoidales en elementos perimetrales de varios ejes & Amarillo si son aisladas \\
+F7 & C.11.6 (cortante por fricción); C.21.9 (muros) & Desplazamiento residual o varillas de la junta desplazadas & Amarillo si la grieta de la junta no muestra desplazamiento \\
+F8 & C.12 (desarrollo y empalmes); C.21.6.3 (empalmes en columnas) & Traslapo en zona de rótula con hipérbolas desplazadas & Amarillo si las grietas se limitan al recubrimiento \\
+F9 & Título H (cimentaciones y asentamientos) & Patrón repetido piso a piso con desplome visible & Amarillo con estudio geotécnico si las grietas son estables \\
+F10 & Título D; A.9 (elementos no estructurales) & Solo si el muro puede volcarse hacia una ruta de evacuación & Verde: reparar si el pórtico no tiene fracturas \\
+\bottomrule
+\end{tabularx}
+\end{table}
+
+\textbf{Ejemplo ilustrativo (F1).} Columna de $40 \times 40$~cm, $d = 35$~cm, $f'_c = 21$~MPa y estribos de dos ramas No.~3 ($A_v = 142$~mm$^2$, $f_{yt} = 420$~MPa) cada 10~cm:
+\begin{equation}
+V_c = 0{,}17\sqrt{21}\,(400)(350) \approx 109\ \text{kN}, \quad V_s = \frac{142 \cdot 420 \cdot 350}{100} \approx 209\ \text{kN}, \quad \phi V_n = 0{,}75\,(318) \approx 238\ \text{kN}.
+\label{eq:ejemplo}
+\end{equation}
+Si el T-SAR reporta F1 con $p = 40$\,\%, que llega al núcleo, e hipérbolas de estribos interrumpidas (estribos cortados: rojo según la tabla~\ref{tab:nsr}, $\phi_e = 0{,}6$) y la calidad constructiva es regular ($\phi_c = 0{,}8$), la resistencia efectiva es $0{,}8 \times 0{,}6 \times 238 \approx 114$~kN. Con un cortante requerido supuesto de 150~kN, el índice de sobreesfuerzo es $150/114 \approx 1{,}31 > 1$: la columna no cumple y requiere intervención. El cálculo supone que la grieta está fuera de la zona de rótula; dentro de ella, si se cumplen las condiciones de C.21.6.5, $V_c = 0$, $\phi V_n \approx 157$~kN y el índice sube a $150/75 \approx 2{,}0$. El mismo procedimiento se aplica a los demás tipos con la verificación de su fila en la tabla~\ref{tab:nsr}. Los valores son supuestos para ilustrar el procedimiento.
+
+% =====================================================================
+\section{Marco experimental}
+% =====================================================================
+
+Las dos partes se validan con los mismos datos: primero se mide qué tan bien se clasifica, extrae y transmite el significado de cada tipo de fractura, y luego si los resultados recibidos reproducen la clasificación normativa correcta. Se proponen tres escenarios:
+\begin{itemize}
+  \item \textbf{E1, simulación:} modelos en gprMax ($\varepsilon_r = 7$, $\tan\delta = 0{,}1$) de columnas de $40 \times 40$~cm, vigas, un nodo y un muro, con varillas de 1/2'' y estribos, y un caso por cada fractura F1--F8 y F10 (F9 se evalúa por la repetición del patrón entre pisos). Variables: ancho (1, 3, 5~mm), relleno (aire o agua), inclinación $\theta$ (0 a $90^\circ$), profundidad, $p$ y estado de los estribos.
+  \item \textbf{E2, probeta:} bloques de $40 \times 40 \times 100$~cm con láminas de espuma retirables que reproducen F1, F2, F3 (delaminación) y F7 (junta fría). Se miden con la máquina de barrido del proyecto, que hoy tiene eje vertical y rotación de $\pm 180^\circ$, pero no eje X motorizado \cite{chapid}; mientras tanto, E2 se limita a B-scans verticales.
+  \item \textbf{E3, canal:} transmisión simulada en Python de las tramas por canales AWGN y Rayleigh con BPSK, $E_b/N_0$ de $-2$ a 14~dB. Se comparan tres estrategias con el mismo presupuesto de 60~kbit por elemento: \textbf{S1} envía el dato crudo comprimido; \textbf{S2} envía el B-scan y el C-scan con un códec de imagen; \textbf{S3} envía las tramas de 60 bits con código de canal. Los dos diagramas de flujo de GNU Radio de la sección~\ref{sec:mod} apoyan este escenario: verifican la constelación y la BER de BPSK frente a $E_b/N_0$ y comparan BPSK, QPSK y 8-PSK sobre el mismo canal.
+\end{itemize}
+
+\subsection{Parámetros a medir}
+
+La tabla~\ref{tab:parametros} resume los parámetros físicos, de comunicación y normativos, con la forma de obtenerlos y su meta.
+
+\begin{table}[htb]
+\centering\footnotesize
+\caption{Parámetros físicos, de comunicación y normativos a medir.}
+\label{tab:parametros}
+\begin{tabularx}{\textwidth}{l l Y l}
+\toprule
+& \textbf{Parámetro} & \textbf{Cómo se obtiene o meta} & \textbf{Referencia} \\
+\midrule
+\textit{Físicos} & $S_{21}(f)$ & VNA, 201 puntos por banda, dos polarizaciones & -- \\
+& $\varepsilon_r$, $v$, $\tan\delta$ & Ajuste de $t(x) = \frac{2}{v}\sqrt{d^2 + (x-x_0)^2}$ en una varilla; $\varepsilon_r = (c/v)^2$; caída de amplitud & -- \\
+& $\sigma(\theta)$ & Eco frente a la inclinación de la grieta, comparado con la ecuación~\eqref{eq:lobulo} & Fig.~\ref{fig:lobulo} \\
+& $w$, $A$ (área), $\psi$, $z$ & $|\Gamma_w|$ y cociente entre bandas; contorno a $-6$ dB; Hough; B-scan & -- \\
+& $c_r$ (recubrimiento), $p$, signo de $R$, hipérbolas & Vértice y forma de las hipérbolas; isosuperficie 3D; fase en el reflector & C.7.7 \\
+\midrule
+\textit{Comunicación} & Bits y compresión $\rho$ & 60 bit por fractura; $\rho \ge 60$ dB & Ec.~\eqref{eq:compresion} \\
+& BER, FER & Coincidencia con la ecuación~\eqref{eq:ber} (figura~\ref{fig:fer}) & -- \\
+& Matriz de confusión $12 \times 12$ & Exactitud global $\ge 90$\,\%; exhaustividad $\ge 0{,}95$ en F1, F3, F4, F5 & Tabla~\ref{tab:firmas} \\
+& Error de $w$, $z$, $p$ & $w$ dentro de $\pm 1$ clase; RMSE de $z \le \Delta z$; RMSE de $p \le 10$ puntos & -- \\
+& $D_s$ y decisiones & Mínima en S3; ningún rojo clasificado como verde & Matriz de costos \\
+& Edad de la información & Dominada por el barrido (cerca de 1~h/m$^2$ por pasada \cite{proyecto}); la transmisión añade segundos, no días & -- \\
+\midrule
+\textit{Normativos} & Grupo de uso, $A_a$, $A_v$ & Información de la edificación; Manizales 0,25 & A.2, A.12 \\
+& Verificación por tipo & Fila correspondiente de la tabla~\ref{tab:nsr} & C.10--C.21, D, H \\
+& $\phi_e$, $\phi_c$ & Peor fractura de los elementos principales; planos y calidad observada & A.10 \\
+& $f'_c$ & Núcleos o esclerómetro (ensayo complementario) & C.20 \\
+& Índice de sobreesfuerzo & Análisis con resistencias efectivas & A.10 \\
+\bottomrule
+\end{tabularx}
+\end{table}
+
+Para BPSK en AWGN, la probabilidad de error de bit y de una trama de $n = 60$ bits son:
+\begin{equation}
+P_b = \tfrac{1}{2}\,\text{erfc}\!\left(\sqrt{E_b/N_0}\right), \qquad P_{\text{trama}} = 1 - (1 - P_b)^{n}.
+\label{eq:ber}
+\end{equation}
+La figura~\ref{fig:fer} muestra las curvas teóricas junto con una primera simulación de Monte Carlo (5000 tramas por punto) de una trama F1. Una trama con error detectado por el CRC se descarta y se pide de nuevo, lo que aumenta la edad de la información pero no produce una decisión equivocada. El caso peligroso es el error no detectado en los campos de tipo o decisión, que en la simulación solo apareció a 2~dB o menos (0,24\,\% de las tramas a $-2$~dB).
+
+\begin{figure}[htb]
+\centering
+\begin{tikzpicture}
+\begin{semilogyaxis}[
+  width=0.6\textwidth, height=4.2cm,
+  xlabel={$E_b/N_0$ (dB)}, ylabel={Probabilidad},
+  xmin=-2, xmax=14, ymin=1e-8, ymax=1.5,
+  grid=both, minor grid style={gray!15}, major grid style={gray!30},
+  legend pos=south west, legend style={font=\scriptsize},
+  tick label style={font=\footnotesize}, label style={font=\footnotesize}]
+\addplot[blue, thick] coordinates {(-2,1.306e-01) (-1,1.038e-01) (0,7.865e-02) (1,5.628e-02) (2,3.751e-02) (3,2.288e-02) (4,1.250e-02) (5,5.954e-03) (6,2.388e-03) (7,7.727e-04) (8,1.909e-04) (9,3.363e-05) (10,3.872e-06) (11,2.613e-07) (12,9.006e-09)};
+\addlegendentry{$P_b$ teórica}
+\addplot[red!70!black, thick, dashed] coordinates {(-2,9.998e-01) (-1,9.986e-01) (0,9.927e-01) (1,9.691e-01) (2,8.991e-01) (3,7.506e-01) (4,5.299e-01) (5,3.011e-01) (6,1.337e-01) (7,4.532e-02) (8,1.139e-02) (9,2.016e-03) (10,2.323e-04) (11,1.568e-05) (12,5.404e-07) (13,7.998e-09)};
+\addlegendentry{$P_{\text{trama}}$ teórica (60 bit)}
+\addplot[only marks, mark=*, mark size=1.8pt, black] coordinates {(-2,0.9956) (0,0.9904) (2,0.8912) (4,0.5356) (6,0.1354) (8,0.0122)};
+\addlegendentry{Tramas descartadas (simulación)}
+\end{semilogyaxis}
+\end{tikzpicture}
+\caption{Probabilidad de error de bit y de trama para BPSK en AWGN, sin código de canal. Los puntos son la fracción de tramas descartadas por el CRC en la simulación; a 10~dB no hubo tramas descartadas en 5000 intentos.}
+\label{fig:fer}
+\end{figure}
+
+\subsection{Procedimiento e hipótesis}
+
+\begin{enumerate}
+  \item Calibrar el T-SAR (absorbente para el acople directo y placa metálica como referencia).
+  \item Medir o simular cada caso de E1 y E2 en bandas S y C con dos polarizaciones; estimar $v$ y $\varepsilon_r$ con las hipérbolas.
+  \item Formar B-scans, C-scans y el volumen 3D; clasificar cada reflector en F1--F10 y llenar las tramas.
+  \item Comparar con la geometría conocida: matriz de confusión, puntaje $F_1$ por clase y error de $w$, $z$ y $p$; medir $\sigma(\theta)$.
+  \item Transmitir las tramas en E3 para cada $E_b/N_0$ y estrategia, con al menos $2 \times 10^4$ repeticiones por punto.
+  \item Aplicar la tabla~\ref{tab:nsr}, construir la matriz de confusión de decisiones y calcular $D_s$ con la matriz de costos.
+\end{enumerate}
+
+El experimento debe confirmar o refutar estas hipótesis: (a) una trama de 60 bits por fractura permite tomar la misma decisión que la imagen completa para los diez tipos, con unos 69~dB de compresión; (b) con igual presupuesto de bits, S3 tiene menor $D_s$ que S1 y S2; (c) las fracturas paralelas a la cara (F3, F8) se detectan con más confianza que las perpendiculares (F2, F7), como predice la figura~\ref{fig:lobulo}, y la pasada en polarización cruzada mejora la exhaustividad de F1 y F6; (d) sin código de canal, a 8~dB se descarta cerca del 1,1\,\% de las tramas, y menos por encima; (e) la calificación de $\phi_e$ por la peor fractura coincide con la que daría un ingeniero conociendo la geometría real de las grietas.
+
+% =====================================================================
+\FloatBarrier
+% Referencias en orden de primera cita (estilo IEEE).
+{\scriptsize
+\begin{multicols}{2}
+\begin{thebibliography}{99}
+\setlength{\itemsep}{-1pt}
+\bibitem{nsr10} AIS, \textit{Reglamento Colombiano de Construcción Sismo Resistente NSR-10}, Decreto 926 de 2010, Bogotá, 2010.
+\bibitem{atc20} Applied Technology Council, \textit{ATC-20: Procedures for Postearthquake Safety Evaluation of Buildings}, 1989.
+\bibitem{proyecto} J.~Chapid, Y.~A. Cuayal y F.~S. Giraldo, \textit{Sistema de inspección de fallas estructurales mediante microondas para estructuras post-sismo}, documento del proyecto, UNAL Manizales, oct. 2026.
+\bibitem{chapid} J.~R. Chapid Romero, \textit{Máquina de barrido para un radar de apertura sintética terrestre (T-SAR) biestático}, informe del curso, UNAL Manizales, nov. 2026.
+\bibitem{shannon1948} C.~E. Shannon, ``A mathematical theory of communication,'' \textit{Bell Syst. Tech. J.}, vol.~27, pp.~379--423, 623--656, 1948.
+\bibitem{weaver1949} C.~E. Shannon y W.~Weaver, \textit{The Mathematical Theory of Communication}. Univ. of Illinois Press, 1949.
+\bibitem{strinati2021} E.~C. Strinati y S.~Barbarossa, ``6G networks: Beyond Shannon towards semantic and goal-oriented communications,'' \textit{Computer Networks}, vol.~190, 2021.
+\bibitem{gunduz2023} D.~Gündüz \textit{et al.}, ``Beyond transmitting bits: Context, semantics, and task-oriented communications,'' \textit{IEEE J. Sel. Areas Commun.}, vol.~41, no.~1, pp.~5--41, 2023.
+\bibitem{carnap1952} R.~Carnap e Y.~Bar-Hillel, ``An outline of a theory of semantic information,'' MIT RLE, Tech. Rep. 247, 1952.
+\bibitem{lan2021} Q.~Lan \textit{et al.}, ``What is semantic communication? A view on conveying meaning in the era of machine intelligence,'' \textit{J. Commun. Inf. Netw.}, vol.~6, no.~4, pp.~336--371, 2021.
+\bibitem{qin2021} Z.~Qin, X.~Tao, J.~Lu y G.~Y. Li, ``Semantic communications: Principles and challenges,'' arXiv:2201.01389, 2022.
+\bibitem{kountouris2021} M.~Kountouris y N.~Pappas, ``Semantics-empowered communication for networked intelligent systems,'' \textit{IEEE Commun. Mag.}, vol.~59, no.~6, pp.~96--102, 2021.
+\bibitem{xie2021} H.~Xie, Z.~Qin, G.~Y. Li y B.-H. Juang, ``Deep learning enabled semantic communication systems,'' \textit{IEEE Trans. Signal Process.}, vol.~69, pp.~2663--2675, 2021.
+\bibitem{bourtsoulatze2019} E.~Bourtsoulatze, D.~Burth~Kurka y D.~Gündüz, ``Deep joint source-channel coding for wireless image transmission,'' \textit{IEEE Trans. Cogn. Commun. Netw.}, vol.~5, no.~3, pp.~567--579, 2019.
+\bibitem{tishby2000} N.~Tishby, F.~C. Pereira y W.~Bialek, ``The information bottleneck method,'' arXiv:physics/0004057, 2000.
+\bibitem{shao2022} J.~Shao, Y.~Mao y J.~Zhang, ``Learning task-oriented communication for edge inference: An information bottleneck approach,'' \textit{IEEE J. Sel. Areas Commun.}, vol.~40, no.~1, pp.~197--211, 2022.
+\bibitem{kaul2012} S.~Kaul, R.~Yates y M.~Gruteser, ``Real-time status: How often should one update?,'' \textit{Proc. IEEE INFOCOM}, 2012, pp.~2731--2735.
+\bibitem{fema306} FEMA, \textit{FEMA 306: Evaluation of Earthquake Damaged Concrete and Masonry Wall Buildings}, 1998.
+\bibitem{ley400} Congreso de la República de Colombia, \textit{Ley 400 de 1997}, Bogotá, 1997.
+\bibitem{aci224} ACI Committee 224, \textit{ACI 224R-01: Control of Cracking in Concrete Structures}, 2001.
+\bibitem{aci228} ACI Committee 228, \textit{ACI 228.2R-13: Report on Nondestructive Test Methods for Evaluation of Concrete in Structures}, 2013.
+\bibitem{astmd6432} ASTM International, \textit{ASTM D6432-19: Standard Guide for Using the Surface Ground Penetrating Radar Method for Subsurface Investigation}, 2019.
+\bibitem{gnuradioworld} GNU Radio World, \textit{GNU Radio flowgraphs in your browser}. [En línea]. Disponible: \url{https://gnuradioworld.com}.
+\end{thebibliography}
+\end{multicols}
+}
+
+\end{document}
