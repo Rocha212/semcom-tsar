@@ -1,0 +1,644 @@
+% =====================================================================
+% Informe individual (final) - Curso de Propagacion Electromagnetica
+% Proyecto: Inspeccion electromagnetica de estructuras post-sismo (T-SAR)
+% Parte: Comunicacion semantica, eleccion de la modulacion y NSR-10
+% Autor: Tomas Rocha Castano
+% Compilar con pdfLaTeX (Overleaf) o tectonic. Figuras en ./figuras/
+% Lineamientos: tipo articulo, una columna, sin resumen ni conclusiones.
+% =====================================================================
+\documentclass[10pt,letterpaper,onecolumn]{article}
+
+\usepackage{iftex}
+\ifPDFTeX
+  \usepackage[utf8]{inputenc}
+  \usepackage[T1]{fontenc}
+  \usepackage{lmodern}
+\else
+  \usepackage{fontspec} % XeLaTeX / LuaLaTeX / tectonic
+\fi
+\usepackage[spanish,es-tabla,es-noshorthands]{babel}
+
+\usepackage[margin=1.8cm]{geometry}
+\usepackage{titlesec}
+\titlespacing*{\section}{0pt}{8pt}{4pt}
+\titlespacing*{\subsection}{0pt}{6pt}{3pt}
+\titlespacing*{\subsubsection}{0pt}{4pt}{2pt}
+\setlength{\parskip}{1pt}
+
+\usepackage{amsmath,amssymb,bm}
+\setlength{\abovedisplayskip}{4pt}
+\setlength{\belowdisplayskip}{4pt}
+
+\usepackage{booktabs}
+\usepackage{tabularx}
+\usepackage{array}
+\usepackage{multirow}
+\usepackage{xcolor}
+\usepackage{float}
+\usepackage{graphicx}
+\graphicspath{{figuras/}}
+\usepackage{subcaption}
+\usepackage{enumitem}
+\usepackage{multicol}
+\usepackage{placeins}
+\setlist{nosep,leftmargin=*}
+\usepackage[font=small,labelfont=bf,skip=3pt]{caption}
+\setlength{\textfloatsep}{8pt}
+\setlength{\floatsep}{6pt}
+\setlength{\intextsep}{6pt}
+\usepackage{tikz}
+\usetikzlibrary{arrows.meta,positioning,calc,fit,backgrounds}
+\usepackage{pgfplots}
+\pgfplotsset{compat=1.17}
+\usepackage[hidelinks]{hyperref}
+
+\newcolumntype{Y}{>{\raggedright\arraybackslash}X}
+\newcolumntype{C}{>{\centering\arraybackslash}X}
+\renewcommand{\arraystretch}{1.12}
+
+% =====================================================================
+\title{\vspace{-1.2cm}\textbf{Comunicación semántica del diagnóstico de un radar T-SAR biestático: elección de la modulación, demostración en GNU Radio y evaluación con un dataset real de daño en concreto reforzado según la NSR-10}}
+\author{Tomás Rocha Castaño\\
+\small Universidad Nacional de Colombia, Sede Manizales -- Curso de Propagación Electromagnética}
+\date{}
+
+\begin{document}
+\maketitle
+\vspace{-1.0cm}
+
+% =====================================================================
+\section{Introducción}
+% =====================================================================
+
+Manizales está en zona de amenaza sísmica alta según la NSR-10 ($A_a = A_v = 0{,}25$) \cite{nsr10}. Después de un sismo fuerte hay que decidir en pocas horas qué edificaciones pueden seguir ocupándose, y hoy esa decisión se apoya en una inspección visual \cite{atc20} que no ve las grietas ocultas por el pañete. El grupo propuso un radar de apertura sintética terrestre (T-SAR) biestático: dos antenas de campana alimentadas en modo TE$_{10}$ por un analizador vectorial de redes (VNA) que mide $S_{21}(f)$ en banda S (2,6--3,95~GHz) y banda C (5,85--8,2~GHz), y que reconstruye una imagen del interior del elemento con \textit{back-projection} \cite{proyecto}. Este informe trata lo que ocurre \emph{después} de formar la imagen: cómo se transmite el diagnóstico al centro de coordinación de la emergencia, con qué modulación, y cómo se traduce en una decisión de habitabilidad según la NSR-10.
+
+\FloatBarrier
+\subsection{Planteamiento del problema}
+
+Por cada metro cuadrado el T-SAR mide 201 frecuencias por banda en $101 \times 101$ posiciones, con dos polarizaciones y dos bandas \cite{proyecto}:
+\begin{equation}
+N = 201 \times 10\,201 \times 2 \times 2 = 8\,201\,604 \ \text{muestras complejas} \;\Rightarrow\; \approx 65{,}6\ \text{MB/m}^2 \ \text{(64 bit por muestra)}.
+\label{eq:nmuestras}
+\end{equation}
+Tras un sismo, las redes quedan congestionadas o caídas y los enlaces que sobreviven ofrecen de cientos de bit/s a pocos kbit/s. A 1~kbit/s, el dato crudo de un metro cuadrado tardaría unos seis días en llegar. Además, el equipo de medición está \emph{dentro} de la edificación, de modo que la señal de radio atraviesa muros y columnas de concreto reforzado, a veces húmedos, que atenúan y dispersan la señal. Quien decide no necesita los 65,6~MB, sino un mensaje corto con significado, por ejemplo: \textit{``Columna C-3, piso 1: grieta estructural que llega al núcleo y compromete cerca del 40\,\% de la sección; no habitar''}.
+
+El problema tiene tres partes, que este informe responde en orden:
+\begin{enumerate}
+  \item \textbf{Comunicación semántica:} ¿cuál es la información mínima que hay que transmitir para que el receptor tome la misma decisión que tomaría con todos los datos, y cómo se mide el éxito cuando importa el significado y no cada bit?
+  \item \textbf{Modulación del enlace:} ¿qué modulación conviene para que ese mensaje cruce los muros de la edificación dañada, y por qué esa y no otra?
+  \item \textbf{NSR-10:} ¿cómo se convierte el mensaje recibido en una recomendación (verde, amarillo o rojo) coherente con la evaluación de edificaciones existentes?
+\end{enumerate}
+
+El profesor pidió ver la cadena funcionando, aunque fuera en simulación. Por eso, además de definir el esquema, se implementó completo en Python, se ejecutaron los dos diagramas de flujo en GNU Radio 3.10 y se alimentó la cadena con 1841 fotografías \emph{reales} de daño en concreto reforzado de un dataset público \cite{dataset}.
+
+\textbf{Objetivo general:} diseñar, implementar y evaluar un esquema de comunicación semántica que transmita el diagnóstico de fracturas del T-SAR por un enlace degradado y lo relacione con los criterios de la NSR-10. \textbf{Objetivos específicos:} (1) definir la trama semántica y sus métricas; (2) elegir la modulación según los muros que atraviesa el enlace y demostrarla en GNU Radio; (3) entrenar y medir el clasificador de daño con imágenes reales; (4) medir de extremo a extremo, para cada modulación y canal, cuántas decisiones NSR-10 llegan correctas; (5) comparar el envío semántico con el envío de la imagen.
+
+% =====================================================================
+\section{Marco teórico}
+% =====================================================================
+
+\FloatBarrier
+\subsection{Niveles de Weaver y comunicación semántica}
+
+Shannon \cite{shannon1948} formuló la comunicación como reproducir en el destino los símbolos de la fuente, con capacidad $C = B\log_2(1+\text{SNR})$, y la evaluó con la tasa de error de bit (BER), que trata todos los bits como igual de importantes. Weaver \cite{weaver1949} distinguió tres niveles: \textbf{A, técnico} (¿llegan los símbolos?), \textbf{B, semántico} (¿llega el significado?) y \textbf{C, de efectividad} (¿produce la decisión correcta?). La comunicación semántica \cite{lan2021,gunduz2023,strinati2021} cambia el objetivo de reproducir los bits a reproducir el significado. Sus bloques son un \textbf{codificador semántico}, que extrae solo lo relevante para la tarea; una \textbf{base de conocimiento compartida} (KB), gracias a la cual un código corto evoca un concepto complejo (si ambos extremos conocen la taxonomía de fracturas, basta enviar ``F1''); un codificador de canal; y un \textbf{interpretador semántico} en el receptor. Cuando el destino es una tarea, el diseño equivale a un cuello de botella de información \cite{tishby2000}: transmitir $Z$ que minimice $I(X;Z) - \beta I(Z;Y)$, con $X$ el dato crudo e $Y$ la decisión. Una decisión de tres valores tiene a lo sumo $\log_2 3 \approx 1{,}58$~bit de entropía, sin importar el tamaño de $X$. La tabla~\ref{tab:metricas} resume las métricas que se usan en cada nivel.
+
+\begin{table}[!htbp]
+\centering\small
+\caption{Métricas por nivel de comunicación.}
+\label{tab:metricas}
+\begin{tabularx}{\textwidth}{l l Y}
+\toprule
+\textbf{Nivel} & \textbf{Métrica} & \textbf{Definición} \\
+\midrule
+A & BER, FER & Fracción de bits o de tramas con error. \\
+B & Exactitud, precisión, exhaustividad, $F_1$ & Fracción de mensajes con el tipo de daño correcto; $F_1$ combina precisión y exhaustividad de cada clase. \\
+C & Decisiones correctas, $D_s$ & $D_s = \sum_{y,\hat{y}} P(y)\,P(\hat{y}|y)\,c(y,\hat{y})$, con una matriz de costos $c$ asimétrica. \\
+Todos & Compresión $\rho$, tiempo hasta la decisión & Bits crudos sobre bits enviados; tiempo hasta que la decisión llega, con retransmisiones. \\
+\bottomrule
+\end{tabularx}
+\end{table}
+
+\FloatBarrier
+\subsection{Modulación digital, filtrado y detección de errores}
+\label{sec:modteoria}
+
+Toda señal pasabanda se escribe como $s(t) = I(t)\cos(2\pi f_c t) - Q(t)\sin(2\pi f_c t)$, y cada símbolo es un punto $(I,Q)$ del \emph{diagrama de constelación}. En $M$-PSK los $M$ símbolos están sobre un círculo de radio $\sqrt{E_s}$ y llevan $k = \log_2 M$ bits, de modo que $E_s = k E_b$. BPSK usa 2 fases (1~bit/símbolo), QPSK 4 (2~bit/símbolo) y 8-PSK 8 (3~bit/símbolo). La distancia entre puntos vecinos es $d_{\min} = 2\sqrt{E_s}\sin(\pi/M)$: cuantos más símbolos, más juntos quedan y menos ruido hace falta para confundirlos. En ruido blanco gaussiano (AWGN), con código Gray:
+\begin{equation}
+P_b^{\text{BPSK}} = P_b^{\text{QPSK}} = \tfrac{1}{2}\,\text{erfc}\!\left(\sqrt{E_b/N_0}\right), \qquad
+P_s^{M\text{-PSK}} \approx \text{erfc}\!\left(\sqrt{E_s/N_0}\,\sin\tfrac{\pi}{M}\right), \qquad
+P_{\text{trama}} = 1-(1-P_b)^{n}.
+\label{eq:ber}
+\end{equation}
+Cuando hay multitrayecto (reflexiones en las varillas y estribos), la amplitud recibida fluctúa con distribución de Rayleigh y, para BPSK con detección coherente, $P_b = \tfrac{1}{2}\bigl(1 - \sqrt{\bar\gamma/(1+\bar\gamma)}\bigr) \approx 1/(4\bar\gamma)$: la probabilidad de error ya no cae de forma exponencial sino como el inverso de la SNR media $\bar\gamma$. MSK es una FSK de fase continua y envolvente constante, con la misma BER que BPSK en AWGN y un espectro más compacto.
+
+Para no ocupar más ancho de banda del necesario, los símbolos se conforman con un filtro de raíz de coseno alzado (RRC) de factor de caída $\alpha$; el receptor usa el mismo filtro (filtro adaptado), y la cascada de los dos no produce interferencia entre símbolos. Para detectar errores se agrega un código de redundancia cíclica (CRC): un CRC de $r$ bits detecta todo error de pocos bits y deja pasar, en promedio, una fracción $2^{-r}$ de las tramas con muchos errores. Si el CRC falla, la trama se descarta y se pide de nuevo (retransmisión automática, ARQ).
+
+\FloatBarrier
+\subsection{Daño sísmico en concreto reforzado y NSR-10}
+
+El daño que deja un sismo depende del esfuerzo que domina en cada elemento \cite{fema306,atc20}. El informe anterior definió diez tipos (F1 a F10), que forman la base de conocimiento compartida; los que intervienen en este trabajo son F1 (grieta estructural o por cortante, crítica), F2 (fisura de menor severidad, moderada), F3 (aplastamiento y desprendimiento del recubrimiento, crítico), F8 (pérdida de adherencia, delaminación y corrosión del refuerzo, alta) y F9 (deformación global o asentamiento, severa). La NSR-10 \cite{nsr10} se usa en dos niveles: el capítulo A.10 rige la evaluación de edificaciones existentes (resistencia afectada por $\phi_c$ y $\phi_e$, calificados 1,0; 0,8 o 0,6, e índice de sobreesfuerzo), y el título C da la verificación de cada mecanismo; por ejemplo, para cortante $V_n = V_c + V_s$, con $V_c = 0{,}17\lambda\sqrt{f'_c}\,b_w d$, $V_s = A_v f_{yt} d / s$ y $\phi = 0{,}75$. La clasificación rápida en verde, amarillo y rojo sigue ATC-20 \cite{atc20}.
+
+% =====================================================================
+\FloatBarrier
+\section{Descripción de lo que se va a trabajar}
+% =====================================================================
+
+\FloatBarrier
+\subsection{Cadena implementada}
+
+La figura~\ref{fig:arquitectura} muestra la cadena que se implementó. Todo el procesamiento pesado ocurre en sitio, junto al elemento inspeccionado; solo la trama semántica cruza el canal. El código (paquete \texttt{semcom\_tsar}, Python 3, con NumPy, SciPy, scikit-learn y Matplotlib) y los diagramas de GNU Radio están en el repositorio del trabajo \cite{repo}.
+
+\begin{figure}[!htbp]
+\centering
+\begin{tikzpicture}[scale=0.82, transform shape,
+  bloque/.style={draw, rounded corners, fill=blue!6, minimum height=1.15cm, text width=2.4cm, align=center, font=\footnotesize},
+  canal/.style={draw, fill=red!8, minimum height=1.15cm, text width=2.4cm, align=center, font=\footnotesize},
+  kb/.style={draw, dashed, rounded corners, fill=green!8, minimum height=0.6cm, text width=4.4cm, align=center, font=\scriptsize},
+  flecha/.style={-{Latex}, thick},
+  etiqueta/.style={above=2pt, font=\scriptsize}]
+  \node[bloque] (tsar) at (0,0) {Imagen del daño\\{\scriptsize T-SAR (FDTD) o foto real del dataset}};
+  \node[bloque] (sem)  at (4.6,0) {Codificador semántico\\{\scriptsize características + RandomForest}};
+  \node[bloque] (cc)   at (9.2,0) {Trama de 60 bit\\{\scriptsize 52 de carga + CRC-8}};
+  \node[bloque] (mod)  at (13.8,0) {Modulador\\{\scriptsize BPSK / QPSK / 8-PSK, RRC $\alpha=0{,}35$}};
+  \node[canal]  (ch)   at (13.8,-3.0) {Canal post-sismo\\{\scriptsize muros, AWGN o Rayleigh}};
+  \node[bloque] (dem)  at (9.2,-3.0) {Filtro adaptado, decisor y CRC\\{\scriptsize ARQ si falla}};
+  \node[bloque] (isem) at (4.6,-3.0) {Interpretador semántico};
+  \node[bloque, fill=orange!12] (nsr) at (0,-3.0) {Motor de decisión NSR-10};
+  \node[font=\footnotesize] (dec) at (0,-4.5) {Verde / Amarillo / Rojo};
+  \draw[flecha] (tsar) -- node[etiqueta] {65,6 MB/m$^2$} (sem);
+  \draw[flecha] (sem)  -- node[etiqueta] {tipo, confianza} (cc);
+  \draw[flecha] (cc)   -- node[etiqueta] {60 bit} (mod);
+  \draw[flecha] (mod) -- (ch);
+  \draw[flecha] (ch) -- (dem);
+  \draw[flecha] (dem) -- (isem);
+  \draw[flecha] (isem) -- (nsr);
+  \draw[flecha] (nsr) -- (dec);
+  \draw[flecha, dashed, gray] (dem.north) -- node[right, font=\scriptsize, gray] {NACK: repetir trama} (cc.south);
+  \node[kb] (kbtx) at (4.6,1.6) {Base de conocimiento (F1--F10, campos, NSR-10)};
+  \node[kb] (kbrx) at (4.6,-4.6) {La misma base de conocimiento en el receptor};
+  \draw[dashed, -{Latex}] (kbtx) -- (sem);
+  \draw[dashed, -{Latex}] (kbrx) -- (isem);
+  \begin{scope}[on background layer]
+    \node[draw=gray, dotted, fit=(tsar)(sem)(cc)(mod), inner sep=5pt,
+          label={[font=\scriptsize, gray, anchor=north west]south west:Procesamiento en sitio}] {};
+    \node[draw=gray, dotted, fit=(dem)(isem)(nsr), inner sep=5pt,
+          label={[font=\scriptsize, gray, anchor=south west]north west:Centro de coordinación}] {};
+  \end{scope}
+\end{tikzpicture}
+\caption{Cadena implementada. Por el canal solo cruzan 60 bits por fractura; las dos bases de conocimiento contienen la misma taxonomía y la misma codificación de campos.}
+\label{fig:arquitectura}
+\end{figure}
+
+\FloatBarrier
+\subsection{Dataset real y codificador semántico}
+\label{sec:dataset}
+
+El T-SAR todavía no existe físicamente, de modo que no hay imágenes de radar medidas. Para que el clasificador se entrene y se evalúe con daño real, se usa el dataset público \textit{Reinforced concrete structure segmentation dataset} de Mendeley Data \cite{dataset} (licencia CC-BY, DOI 10.17632/yfhwfcrfmk.1): 1841 fotografías de elementos de concreto reforzado dañados, anotadas a mano con polígonos en ocho categorías \cite{wang2025}. Cada imagen recibe como etiqueta la categoría con más polígonos, y las categorías se asignan a los códigos de la base de conocimiento según su mecanismo y severidad (tabla~\ref{tab:mapeo}). La figura~\ref{fig:galeria} muestra ejemplos de cada clase.
+
+Es importante decir qué demuestra y qué no. Las fotografías muestran la \emph{superficie}, mientras que el T-SAR ve el \emph{interior}; el dataset no valida la física del radar. Lo que sí valida es todo lo que viene después de la imagen: que un codificador semántico entrenado con daño real produzca el código correcto, y que ese código cruce el canal y llegue a la decisión correcta. La cadena es la misma si la imagen de entrada es un B-scan del T-SAR; para comprobar esa parte se usaron además B-scans simulados con un solver FDTD (sección~\ref{sec:fdtd}).
+
+\begin{table}[!htbp]
+\centering\small
+\caption{Asignación de las categorías del dataset a la base de conocimiento, número de imágenes y decisión que se asocia a cada clase.}
+\label{tab:mapeo}
+\begin{tabularx}{\textwidth}{Y l c c l}
+\toprule
+\textbf{Categorías del dataset} & \textbf{Código} & \textbf{Imágenes} & \textbf{Prueba} & \textbf{Decisión} \\
+\midrule
+Structural crack (grieta estructural) & F1 & 746 & 187 & Rojo \\
+Microcrack (fisura no estructural) & F2 & 213 & 53 & Amarillo \\
+Minor / moderate spalling, concrete crushing & F3 & 177 & 44 & Rojo \\
+Delamination, rebar corrosion & F8 & 654 & 164 & Amarillo \\
+Structural deformation & F9 & 51 & 13 & Rojo \\
+\midrule
+\textbf{Total} & & \textbf{1841} & \textbf{461} & \\
+\bottomrule
+\end{tabularx}
+\end{table}
+
+\begin{figure}[!htbp]
+\centering
+\includegraphics[width=0.46\textwidth]{real_galeria.png}
+\caption{Fotografías reales del dataset \cite{dataset}, cuatro por clase (en gris y a $96 \times 96$ píxeles, como las recibe el clasificador). F1: grietas estructurales; F2: fisuras finas; F3: desprendimiento y aplastamiento; F8: delaminación y refuerzo corroído expuesto; F9: deformación global.}
+\label{fig:galeria}
+\end{figure}
+
+El codificador semántico no usa redes profundas, para que sea explicable y corra en el PC del carro sin GPU. Cada imagen se pasa a gris, se reduce a $96 \times 96$ píxeles y se describe con 25 características: estadísticas de intensidad (media, desviación, mediana, percentiles 10 y 90), magnitud del gradiente de Sobel, un histograma de orientaciones del gradiente de 9 intervalos ponderado por la magnitud (distingue grietas diagonales, verticales u horizontales), la varianza local en ventanas de $5\times5$ (el desprendimiento es caótico y la grieta es localizada), la intensidad por cuadrantes y la fracción de píxeles muy oscuros y muy claros. Con ellas se entrena un bosque aleatorio (RandomForest, 300 árboles, pesos de clase balanceados) con una partición estratificada de 75\,\% para entrenamiento (1380 imágenes) y 25\,\% para prueba (461 imágenes que el modelo nunca vio). La salida es el código de la clase y su probabilidad, que llenan los campos ``tipo de fractura'' y ``confianza'' de la trama.
+
+\FloatBarrier
+\subsection{Trama semántica y compresión}
+
+La tabla~\ref{tab:trama} define los campos de la trama (propuesta del informe anterior). Se envía una trama por fractura, y se envía la trama completa y no solo la decisión para que el ingeniero pueda auditarla. En esta implementación el tipo, la confianza y la decisión salen del clasificador; los campos geométricos (profundidad, ancho, porcentaje de sección) los aportaría el T-SAR y en la simulación se fijan en los valores del ejemplo.
+
+\begin{table}[!htbp]
+\centering\small
+\caption{Campos de la trama semántica por fractura.}
+\label{tab:trama}
+\begin{tabularx}{\textwidth}{l c Y | l c Y}
+\toprule
+\textbf{Campo} & \textbf{Bits} & \textbf{Valores} & \textbf{Campo} & \textbf{Bits} & \textbf{Valores} \\
+\midrule
+Continúa & 1 & Otra fractura del mismo elemento & Profundidad $z$ & 6 & 0--63 cm, paso 1 cm \\
+Piso & 4 & 0--15 & Posición vs. refuerzo & 2 & Recubrimiento, acero, núcleo \\
+Elemento (eje) & 8 & 256 por piso & Sección afectada $p$ & 7 & 0--100\,\% \\
+Tipo de elemento & 3 & Columna, viga, muro, nodo, \ldots & Hipérbolas de varillas & 2 & Íntegras, deformadas, interrumpidas \\
+Tipo de fractura & 4 & F1--F10, ninguna, indeterminada & Confianza & 4 & 16 niveles \\
+Orientación $\psi$ & 4 & 16 niveles de $11{,}25^\circ$ & Decisión & 2 & Verde, amarillo, rojo, ensayo adicional \\
+Humedad & 2 & Seca, húmeda, indeterminada & CRC-8 & 8 & Polinomio 0x07 \\
+Clase de ancho $w$ & 3 & 6 clases, de $\le 0{,}4$ a $>5$ mm & & & \\
+\midrule
+\multicolumn{6}{>{\raggedright\arraybackslash}p{\dimexpr\textwidth-2\tabcolsep\relax}}{\textbf{Total: 60 bits (8 bytes).} Ejemplo: piso 1, C-3, columna, F1, $\psi = 45^\circ$, seca, 2--3 mm, 22 cm, núcleo, 40\,\%, interrumpidas, rojo.} \\
+\bottomrule
+\end{tabularx}
+\end{table}
+
+La compresión entre el dato crudo y la trama es
+\begin{equation}
+\rho = 65\,612\,832\ \text{B} \,/\, 8\ \text{B} \approx 8{,}2 \times 10^{6} \;\; (69{,}1\ \text{dB}),
+\label{eq:compresion}
+\end{equation}
+y baja a 66,1~dB si se agrega un código de canal de tasa 1/2. La figura~\ref{fig:volumen} compara el volumen y el tiempo de transmisión de cada nivel. La compresión no reproduce los datos: es posible porque el receptor necesita el significado y comparte la base de conocimiento.
+
+\begin{figure}[!htbp]
+\centering
+\begin{tikzpicture}
+\begin{axis}[
+  xbar, width=0.72\textwidth, height=3.6cm,
+  xmode=log, log basis x=10, xmin=1, xmax=1e12,
+  xlabel={Bits (escala logarítmica)},
+  symbolic y coords={dec,trama,foto,cubo},
+  ytick={dec,trama,foto,cubo}, yticklabels={Decisión (C),Trama semántica (B--C),Foto JPEG (estrategia S2),Cubo crudo $S_{21}$ (A)},
+  y tick label style={font=\footnotesize},
+  x tick label style={font=\footnotesize}, xlabel style={font=\footnotesize},
+  bar width=8pt, enlarge y limits=0.2,
+  nodes near coords, nodes near coords style={font=\scriptsize, anchor=west},
+  point meta=explicit symbolic]
+\addplot[fill=blue!35, draw=blue!60!black] coordinates {
+  (5.249e8,cubo) [65,6 MB: 6,1 días]
+  (5.33e4,foto) [53 kbit: 53 s]
+  (60,trama) [60 bit: 0,06 s]
+  (1.58,dec) [1,58 bit]
+};
+\end{axis}
+\end{tikzpicture}
+\caption{Volumen de cada representación y tiempo de transmisión a 1~kbit/s. El cubo es por metro cuadrado; la foto, la trama y la decisión, por fractura. La foto JPEG es el promedio medido sobre las 461 imágenes de prueba.}
+\label{fig:volumen}
+\end{figure}
+
+\FloatBarrier
+\subsection{Elección de la modulación según los muros que atraviesa el enlace}
+\label{sec:mod}
+
+La trama sale por radio desde el carro del VNA, dentro de la edificación, y antes de llegar al exterior cruza muros y columnas. Cada muro de concreto resta SNR por absorción; con la expresión del documento del proyecto \cite{proyecto}, $\alpha \approx \pi f \sqrt{\varepsilon_r}\tan\delta / c$, el concreto con $\varepsilon_r = 7$ pierde 22,0~dB/m a 915~MHz si está seco ($\tan\delta = 0{,}1$) y 44,0~dB/m si está húmedo ($\tan\delta = 0{,}2$), más unos 2~dB por las dos interfaces de cada muro. Las varillas y estribos producen además multitrayecto. Para cuantificar el efecto se planteó un presupuesto de enlace ilustrativo (tabla~\ref{tab:enlace}) de un radio definido por software (SDR) en la banda ISM de 915~MHz hasta un puesto de coordinación a 300~m:
+\begin{equation}
+\frac{E_s}{N_0}\Big|_{\text{dB}} = P_t + G_t + G_r - L_p(d) - M - n_m L_m - \bigl(-174 + F + 10\log_{10} R_s\bigr),
+\label{eq:enlace}
+\end{equation}
+donde $L_p(d) = 20\log_{10}(4\pi f/c) + 10\,n\log_{10} d$ es la pérdida de trayecto con exponente $n$, $M$ el margen de desvanecimiento, $n_m$ el número de muros, $L_m$ la pérdida por muro, $F$ la figura de ruido y $R_s$ la tasa de símbolos.
+
+\begin{table}[!htbp]
+\centering\small
+\caption{Supuestos del presupuesto de enlace (valores típicos de un SDR de baja potencia; deben ajustarse al equipo real).}
+\label{tab:enlace}
+\begin{tabularx}{\textwidth}{l l Y | l l Y}
+\toprule
+\textbf{Parámetro} & \textbf{Valor} & \textbf{Nota} & \textbf{Parámetro} & \textbf{Valor} & \textbf{Nota} \\
+\midrule
+Frecuencia & 915 MHz & Banda ISM & Exponente $n$ & 3,0 & Urbano con escombros \\
+$P_t$ & 10 dBm & SDR de baja potencia & Margen $M$ & 10 dB & Desvanecimiento \\
+$G_t$, $G_r$ & 2 dBi & Monopolos & $F$ & 6 dB & Receptor del SDR \\
+Distancia & 300 m & Al puesto de coordinación & $R_s$ & 1 kbaudio & Igual que el informe anterior \\
+Muro & 30 cm & $\varepsilon_r = 7$ & $L_m$ & 8,6 / 15,2 dB & Seco / húmedo, con interfaces \\
+\bottomrule
+\end{tabularx}
+\end{table}
+
+La figura~\ref{fig:muros} compara la SNR disponible con la que exige cada modulación para que se descarte menos del 1\,\% de las tramas de 60 bits; esos umbrales (8,1~dB para BPSK, 11,1~dB para QPSK y 16,1~dB para 8-PSK, todos en $E_s/N_0$) se \emph{midieron} transmitiendo las tramas reales (sección~\ref{sec:canal}). Con dos muros secos funcionan las tres modulaciones; con tres muros secos (10,2~dB) solo BPSK queda por encima del umbral; con dos muros húmedos (5,6~dB) ninguna llega al 1\,\%, pero BPSK todavía entrega todas las tramas con 1,3 intentos en promedio, mientras QPSK pierde cerca de una de cada cuatro tras ocho intentos y 8-PSK casi todas. Los 8~dB de diferencia entre BPSK y 8-PSK equivalen casi a un muro seco más de alcance.
+
+\begin{figure}[!htbp]
+\centering
+\includegraphics[width=0.78\textwidth]{final_muros.png}
+\caption{SNR por símbolo disponible tras $n$ muros de 30~cm (ecuación~\ref{eq:enlace}, tabla~\ref{tab:enlace}) y SNR que necesita cada modulación para un FER del 1\,\% con la trama de 60 bits (medida en la figura~\ref{fig:fer}).}
+\label{fig:muros}
+\end{figure}
+
+El argumento central de la elección es semántico. En un enlace convencional se sube el orden de la modulación para ganar tasa; aquí la trama mide 60 bits y tarda 60~ms en BPSK a 1~kbaudio, de modo que la tasa ya no es el cuello de botella: pasar a 8-PSK solo ahorra 40~ms por fractura y cuesta 8~dB de SNR. Como la comunicación semántica ya redujo el mensaje $8{,}2 \times 10^6$ veces, conviene gastar la SNR en robustez y no en velocidad. La tabla~\ref{tab:modulacion} resume la decisión.
+
+\begin{table}[!htbp]
+\centering\small
+\caption{Elección de la modulación. Umbrales medidos con las tramas reales en AWGN (sección~\ref{sec:canal}); el tiempo es por trama, sin retransmisiones, a 1~kbaudio.}
+\label{tab:modulacion}
+\begin{tabularx}{\textwidth}{l c c c c Y}
+\toprule
+\textbf{Modulación} & \textbf{bit/símb.} & \textbf{$E_s/N_0$ (FER 1\,\%)} & \textbf{$E_b/N_0$ (FER 1\,\%)} & \textbf{Tiempo} & \textbf{Trayecto en el que conviene} \\
+\midrule
+BPSK & 1 & 8,1 dB & 8,1 dB & 60 ms & Muros gruesos, reforzados o húmedos; la más robusta. \textbf{Se elige.} \\
+QPSK & 2 & 11,1 dB & 8,1 dB & 30 ms & Paredes delgadas y secas; duplica la tasa, que aquí no hace falta. \\
+8-PSK & 3 & 16,1 dB & 11,4 dB & 20 ms & Solo con SNR alta; en concreto no se justifica. \\
+MSK & 1 & $\approx$ 8,1 dB & $\approx$ 8,1 dB & 60 ms & Alternativa a BPSK con mucho multitrayecto: envolvente constante. \\
+\bottomrule
+\end{tabularx}
+\end{table}
+
+Si el enlace fuera LoRa, la modulación ya vendría fijada (espectro ensanchado por chirp, que a SF12 da unos 293~bit/s); la elección anterior aplica a un enlace SDR como el de la demostración en GNU Radio.
+
+\FloatBarrier
+\subsection{Demostración en GNU Radio}
+\label{sec:gnuradio}
+
+Se construyeron dos diagramas de flujo (\texttt{1\_trama\_semantica\_bpsk.grc} y \texttt{2\_comparador\_modulaciones.grc}). Ambos usan símbolos de energía media unitaria con código Gray, un filtro RRC con $\alpha = 0{,}35$, 4 muestras por símbolo y 11 símbolos de duración en transmisión y recepción (ganancia $\sqrt{4}$ para energía unitaria), ruido gaussiano complejo de amplitud $10^{-(E_s/N_0)/20}$ y un filtro adaptado que diezma a una muestra por símbolo. La figura~\ref{fig:flujo} muestra el primero: repite la trama F1 de 60 bits, la modula en BPSK, la pasa por el canal, decide cada bit y lo compara con el bit enviado (retardado 11 símbolos, lo que tardan los dos filtros) para medir la BER en vivo. El segundo envía bits aleatorios por BPSK, QPSK y 8-PSK con el \emph{mismo} ruido para comparar las tres constelaciones.
+
+\begin{figure}[!htbp]
+\centering
+\begin{tikzpicture}[scale=0.86, transform shape,
+  gr/.style={draw, fill=gray!10, rounded corners=1pt, minimum height=0.9cm, text width=1.75cm, align=center, font=\scriptsize},
+  qt/.style={draw, fill=yellow!15, rounded corners=1pt, minimum height=0.9cm, text width=1.75cm, align=center, font=\scriptsize},
+  fl/.style={-{Latex}, thick}]
+  \node[gr] (src) at (0,0) {Vector Source\\trama F1 (60 bit)};
+  \node[gr] (map) at (2.4,0) {Chunks to Symbols\\$\{-1,+1\}$};
+  \node[gr] (tx) at (4.8,0) {RRC TX\\interp. 4, $\alpha$ 0,35};
+  \node[gr] (add) at (7.2,0) {Add\\(canal)};
+  \node[gr] (noi) at (7.2,1.5) {Noise Source\\Gaussiano, amp.};
+  \node[gr] (rx) at (9.6,0) {RRC RX\\diezma 4};
+  \node[qt] (cst) at (12.0,0) {QT Constellation Sink};
+  \node[gr] (re) at (9.6,-1.6) {Complex to Real};
+  \node[gr] (sl) at (7.2,-1.6) {Binary Slicer};
+  \node[gr] (dl) at (2.4,-1.6) {Delay\\11 símbolos};
+  \node[gr] (xr) at (4.8,-1.6) {XOR\\(error de bit)};
+  \node[gr] (av) at (4.8,-3.0) {Moving Average\\12\,000 bits};
+  \node[qt] (ber) at (7.2,-3.0) {QT Number Sink\\BER};
+  \node[qt] (sld) at (12.0,1.5) {QT Range\\(slider de ruido)};
+  \draw[fl] (src) -- (map); \draw[fl] (map) -- (tx); \draw[fl] (tx) -- (add);
+  \draw[fl] (noi) -- (add); \draw[fl] (add) -- (rx); \draw[fl] (rx) -- (cst);
+  \draw[fl] (rx) -- (re); \draw[fl] (re) -- (sl); \draw[fl] (sl) -- (xr);
+  \draw[fl] (src) |- (dl); \draw[fl] (dl) -- (xr); \draw[fl] (xr) -- (av); \draw[fl] (av) -- (ber);
+  \draw[-{Latex}, dashed] (sld) -- (noi);
+\end{tikzpicture}
+\caption{Diagrama de flujo \texttt{1\_trama\_semantica\_bpsk.grc} (GNU Radio 3.10). Gris: bloques de procesamiento; amarillo: interfaz gráfica.}
+\label{fig:flujo}
+\end{figure}
+
+Los dos archivos se compilaron con \texttt{grcc} y se ejecutaron en GNU Radio 3.10.12. Las figuras~\ref{fig:grc_bpsk} y~\ref{fig:grc_comp} son capturas de su interfaz gráfica, no gráficas de Python. Para correrlos sin pantalla se reemplazó el bloque \textit{Throttle}, que solo limita la velocidad de la simulación y no cambia las muestras, por un bloque \textit{Copy}, y se conectó un sumidero adicional a la salida del XOR para contar todos los errores (tabla~\ref{tab:grc}).
+
+\begin{figure}[!htbp]
+\centering
+\begin{subfigure}{0.325\textwidth}\includegraphics[width=\linewidth]{grc_bpsk_10dB.png}\caption{$E_b/N_0 = 10$~dB (amp. 0,316)}\end{subfigure}\hfill
+\begin{subfigure}{0.325\textwidth}\includegraphics[width=\linewidth]{grc_bpsk_4dB.png}\caption{$E_b/N_0 = 4$~dB (amp. 0,631)}\end{subfigure}\hfill
+\begin{subfigure}{0.325\textwidth}\includegraphics[width=\linewidth]{grc_bpsk_0dB.png}\caption{$E_b/N_0 = 0$~dB (amp. 1,0)}\end{subfigure}
+\caption{Capturas de GNU Radio 3.10: la trama F1 en BPSK tras el filtro adaptado. A 10~dB los dos símbolos quedan separados en $I = \pm 1$; a 4~dB las nubes llegan al umbral $I = 0$; a 0~dB se traslapan. A la derecha, la BER de la ventana de 12\,000 bits.}
+\label{fig:grc_bpsk}
+\end{figure}
+
+\begin{table}[!htbp]
+\centering\small
+\caption{BER de la trama F1 en BPSK medida por GNU Radio frente a la ecuación~\eqref{eq:ber}.}
+\label{tab:grc}
+\begin{tabular}{c c c c c}
+\toprule
+\textbf{$E_b/N_0$} & \textbf{Amplitud del ruido} & \textbf{Bits medidos} & \textbf{BER GNU Radio} & \textbf{BER teórica} \\
+\midrule
+10 dB & 0,316 & $2{,}16 \times 10^{7}$ & $4{,}3 \times 10^{-6}$ & $3{,}9 \times 10^{-6}$ \\
+4 dB & 0,631 & $2{,}12 \times 10^{7}$ & $1{,}27 \times 10^{-2}$ & $1{,}25 \times 10^{-2}$ \\
+0 dB & 1,000 & $1{,}84 \times 10^{7}$ & $7{,}92 \times 10^{-2}$ & $7{,}86 \times 10^{-2}$ \\
+\bottomrule
+\end{tabular}
+\end{table}
+
+\begin{figure}[!htbp]
+\centering
+\includegraphics[width=0.95\textwidth]{grc_comparador_7dB.png}
+\caption{Captura de GNU Radio 3.10 del comparador con el mismo ruido para las tres modulaciones ($E_s/N_0 = 7$~dB, amplitud 0,447). Las dos nubes de BPSK están separadas; las cuatro de QPSK se tocan; las ocho de 8-PSK se funden en un anillo.}
+\label{fig:grc_comp}
+\end{figure}
+
+\FloatBarrier
+\subsection{Motor de decisión NSR-10}
+\label{sec:nsr}
+
+El motor es una herramienta de apoyo; la decisión final es del ingeniero estructural. Para cada trama recibida: (1) se clasifica la edificación por grupo de uso (A.2.5) y amenaza; para el grupo IV (indispensables, A.12) un amarillo se trata como rojo; (2) se ubica la grieta respecto a la capa de varillas, que el T-SAR localiza con el vértice de sus hipérbolas; (3) se aplica la verificación del tipo de daño (tabla~\ref{tab:nsr}); (4) se califica $\phi_e$ (A.10) por la peor fractura de los elementos principales (0,6 si hay algún rojo, 0,8 si hay algún amarillo, 1,0 si solo hay verdes; propuesta de este trabajo); y (5) se calcula la resistencia efectiva con $\phi_c\phi_e$ y el índice de sobreesfuerzo. En la simulación con el dataset, la decisión se asigna por clase (última columna de la tabla~\ref{tab:mapeo}), porque las fotografías no dan la profundidad ni el porcentaje de sección; con el T-SAR, esos campos permitirían bajar de rojo a amarillo los casos que solo afectan el recubrimiento.
+
+\begin{table}[!htbp]
+\centering\footnotesize
+\caption{Verificación NSR-10 y criterio de decisión para los tipos de daño del dataset. Los numerales son indicativos y deben confirmarse en el texto vigente de la norma.}
+\label{tab:nsr}
+\begin{tabularx}{\textwidth}{l >{\raggedright\arraybackslash}p{3.7cm} Y Y}
+\toprule
+\textbf{Cód.} & \textbf{Verificación NSR-10} & \textbf{Rojo (no habitable)} & \textbf{Amarillo / verde} \\
+\midrule
+F1 & C.11 ($V_c$, $V_s$); C.21.6.5 ($V_c = 0$ en rótula) & Alcanza el núcleo con $p \ge 40$\,\% en varias columnas, o estribos cortados & Amarillo si alcanza el acero con $p < 40$\,\%; verde si solo recubrimiento \\
+F2 & C.10; C.21.6.2 (columna fuerte--viga débil) & En ambos extremos de varias columnas de un piso & Amarillo en elementos aislados con $w > 0{,}4$ mm; verde con $w \le 0{,}4$ mm \\
+F3 & C.10.3.6 (carga axial); C.21.6.4 (confinamiento) & Núcleo triturado o varillas pandeadas & Amarillo si solo saltó el recubrimiento \\
+F8 & C.12 (desarrollo y empalmes); C.21.6.3 & Traslapo en zona de rótula con varillas desplazadas & Amarillo si se limita al recubrimiento \\
+F9 & Título H (cimentaciones) & Patrón repetido piso a piso con desplome & Amarillo con estudio geotécnico si es estable \\
+\bottomrule
+\end{tabularx}
+\end{table}
+
+\textbf{Ejemplo (F1).} Columna de $40 \times 40$~cm, $d = 35$~cm, $f'_c = 21$~MPa y estribos de dos ramas No.~3 ($A_v = 142$~mm$^2$, $f_{yt} = 420$~MPa) cada 10~cm: $V_c \approx 109$~kN, $V_s \approx 209$~kN y $\phi V_n = 0{,}75 \times 318 \approx 238$~kN. Si llega la trama del ejemplo (F1, núcleo, 40\,\%, estribos interrumpidos: rojo, $\phi_e = 0{,}6$) y la calidad constructiva es regular ($\phi_c = 0{,}8$), la resistencia efectiva es $0{,}8 \times 0{,}6 \times 238 \approx 114$~kN; con un cortante requerido supuesto de 150~kN, el índice de sobreesfuerzo es $150/114 \approx 1{,}31 > 1$ y la columna requiere intervención. Los valores son supuestos para ilustrar el procedimiento.
+
+% =====================================================================
+\FloatBarrier
+\section{Marco experimental}
+% =====================================================================
+
+\FloatBarrier
+\subsection{Escenarios}
+
+\begin{itemize}
+  \item \textbf{E1, imágenes:} (a) las 461 fotografías reales de prueba del dataset \cite{dataset}, para medir el codificador semántico con daño real; (b) B-scans simulados con un solver FDTD propio, para comprobar que la física del radar produce firmas separables.
+  \item \textbf{E2, probeta:} bloques de $40 \times 40 \times 100$~cm con láminas de espuma retirables que reproducen grietas de ancho conocido, medidos con la máquina de barrido del proyecto \cite{chapid}. Queda para cuando el T-SAR esté construido.
+  \item \textbf{E3, canal:} cada una de las 461 tramas reales se transmite 40 veces (18\,440 tramas por punto) con BPSK, QPSK y 8-PSK, en AWGN y en Rayleigh plano con estimación de canal perfecta, para $E_s/N_0$ de $-2$ a 24~dB, con ARQ de hasta 8 intentos. Se comparan dos estrategias con el mismo clasificador: \textbf{S3} envía la trama de 60 bits; \textbf{S2} envía la foto en JPEG con el presupuesto de 60~kbit por elemento del informe anterior y la clasifica en el centro. La estrategia S1 (dato crudo) no cabe en el presupuesto: 65,6~MB contra 60~kbit.
+\end{itemize}
+
+\FloatBarrier
+\subsection{Parámetros a medir}
+
+La tabla~\ref{tab:parametros} resume los parámetros, su meta y el valor obtenido en las simulaciones. Los parámetros físicos del radar ($S_{21}$, $\varepsilon_r$, $\sigma(\theta)$, $w$, $z$, $p$) se miden en E2 y no tienen todavía valor obtenido.
+
+\begin{table}[!htbp]
+\centering\footnotesize
+\caption{Parámetros a medir, meta y valor obtenido.}
+\label{tab:parametros}
+\begin{tabularx}{\textwidth}{l l Y l}
+\toprule
+& \textbf{Parámetro} & \textbf{Meta o forma de obtenerlo} & \textbf{Obtenido} \\
+\midrule
+\multirow{4}{*}{\textit{Físicos}} & $S_{21}(f)$, $\varepsilon_r$, $\tan\delta$ & VNA, 201 puntos por banda; ajuste de hipérbolas de varillas & Pendiente (E2) \\
+& Ancho $w$, profundidad $z$, sección $p$ & $w$ dentro de $\pm 1$ clase; RMSE de $z \le \Delta z$; RMSE de $p \le 10$ puntos & Pendiente (E2) \\
+& Atenuación del concreto a 915 MHz & $\alpha \approx \pi f\sqrt{\varepsilon_r}\tan\delta/c$ & 22,0 / 44,0 dB/m \\
+& Separabilidad de firmas FDTD & Exactitud en B-scans simulados & 80\,\% (10 clases) \\
+\midrule
+\multirow{7}{*}{\textit{Comunicación}} & Bits y compresión $\rho$ & 60 bit por fractura; $\rho \ge 60$ dB & 69,1 dB (66,1 con FEC 1/2) \\
+& BER de BPSK en GNU Radio & Coincidir con la ecuación~\eqref{eq:ber} & 1--2\,\% a 0 y 4 dB; 10\,\% a 10 dB (92 errores) \\
+& $E_s/N_0$ para FER 1\,\% & BPSK menor que QPSK y 8-PSK & 8,1 / 11,1 / 16,1 dB \\
+& Exactitud del clasificador & $\ge 90$\,\% global & 80,3\,\%; $F_1$ macro 0,75 \\
+& Exhaustividad de clases críticas & $\ge 0{,}95$ en F1 y F3 & 0,84 y 0,61 \\
+& Rojos clasificados como verdes & Ninguno & 0 de 244 \\
+& Tiempo hasta la decisión & Segundos, no días & 60 ms (BPSK, $E_s/N_0 \ge 7$ dB) \\
+\midrule
+\multirow{3}{*}{\textit{Normativos}} & Grupo de uso, $A_a$, $A_v$ & Información de la edificación; Manizales 0,25 & A.2, A.12 \\
+& $\phi_e$, $\phi_c$ & Peor fractura de los elementos principales & A.10 \\
+& Índice de sobreesfuerzo & Análisis con resistencias efectivas & 1,31 en el ejemplo F1 \\
+\bottomrule
+\end{tabularx}
+\end{table}
+
+\FloatBarrier
+\subsection{Comportamiento del codificador semántico con el dataset real}
+
+La figura~\ref{fig:confusion} muestra la matriz de confusión sobre las 461 imágenes de prueba y la tabla~\ref{tab:clases} las métricas por clase. El clasificador acierta el 80,3\,\% de los tipos ($F_1$ macro de 0,75). Las clases con más ejemplos y patrones más definidos, F1 (grieta) y F8 (delaminación y corrosión), superan 0,85 de $F_1$. Las confusiones se concentran donde el aspecto se parece: el 30\,\% de las fisuras F2 se confunde con grietas estructurales F1, porque en una foto una fisura fina y una grieta estructural difieren sobre todo en el ancho, y el 20\,\% del desprendimiento F3 se confunde con F8, porque ambos dejan expuesto el interior del concreto. Ninguna de esas confusiones existiría con el mismo peso en el T-SAR, que mide el ancho con $|\Gamma_w|$ y la profundidad con el B-scan \cite{proyecto}.
+
+\begin{figure}[!htbp]
+\centering
+\begin{minipage}{0.45\textwidth}
+\centering
+\includegraphics[width=\linewidth]{real_matriz_confusion.png}
+\captionof{figure}{Matriz de confusión del codificador semántico sobre 461 imágenes reales de prueba (filas: clase verdadera; arriba, número de imágenes; abajo, fracción de la fila).}
+\label{fig:confusion}
+\end{minipage}\hfill
+\begin{minipage}{0.52\textwidth}
+\centering\footnotesize
+\captionof{table}{Métricas por clase (prueba).}
+\label{tab:clases}
+\begin{tabular}{l c c c c}
+\toprule
+\textbf{Clase} & \textbf{Prec.} & \textbf{Exh.} & \textbf{$F_1$} & \textbf{$n$} \\
+\midrule
+F1 grieta estructural & 0,87 & 0,84 & 0,86 & 187 \\
+F2 fisura & 0,59 & 0,64 & 0,61 & 53 \\
+F3 desprendimiento & 0,55 & 0,61 & 0,58 & 44 \\
+F8 adherencia/corrosión & 0,87 & 0,87 & 0,87 & 164 \\
+F9 deformación & 0,91 & 0,77 & 0,83 & 13 \\
+\midrule
+Global & \multicolumn{3}{c}{exact. 0,803; $F_1$ macro 0,75} & 461 \\
+\bottomrule
+\end{tabular}
+
+\vspace{6pt}
+\captionof{table}{Decisión NSR-10 en sitio frente a la correcta (461 imágenes).}
+\label{tab:decision}
+\begin{tabular}{l c c c}
+\toprule
+& \multicolumn{3}{c}{\textbf{Decisión tomada}} \\
+\textbf{Correcta} & Verde & Amarillo & Rojo \\
+\midrule
+Amarillo (217) & 0 & 181 & 36 \\
+Rojo (244) & 0 & 40 & 204 \\
+\bottomrule
+\end{tabular}
+\end{minipage}
+\end{figure}
+
+En el nivel C importa la decisión y no el tipo. Como varias confusiones ocurren entre clases con la misma decisión (F1 y F3 son rojas; F2 y F8, amarillas), las decisiones correctas suben al 83,5\,\% (tabla~\ref{tab:decision}). El error más costoso, declarar verde un elemento rojo, no ocurrió en ningún caso; los 40 rojos tomados como amarillos (16\,\%) son el error que hay que reducir, y es el que más pesa en la distorsión semántica, $D_s = 0{,}95$ con la matriz de costos del informe anterior (verde real $(0, 1, 3)$, amarillo real $(5, 0, 1)$, rojo real $(50, 10, 0)$). El dataset no contiene elementos sin daño, por eso no hay fila verde.
+
+\FloatBarrier
+\subsection{Firmas de radar simuladas con FDTD}
+\label{sec:fdtd}
+
+Para comprobar la parte que el dataset no cubre, se escribió un solver FDTD 2D (modo TM$_z$) en NumPy, del tipo que resolvería gprMax en 2D: una sección de $40 \times 32{,}5$~cm con celdas de 2,5~mm, concreto con $\varepsilon_r = 7$ y $\tan\delta = 0{,}1$, varillas de 12~mm con 4~cm de recubrimiento modeladas como conductores perfectos, grietas de aire o de agua, y un pulso de Ricker a 3,3~GHz registrado en 40 posiciones de antena. La figura~\ref{fig:fdtd} muestra los B-scans de los diez tipos: las hipérbolas de las varillas dominan y cada fractura las interrumpe, las desplaza o agrega reflectores de forma distinta. Un clasificador por plantillas acierta el 80\,\% de los tipos; F3, F4 y F5 se confunden porque en 2D comparten la misma zona de daño cerca de las varillas. Es una aproximación 2D con fines de demostración y no sustituye una simulación 3D validada.
+
+\begin{figure}[!htbp]
+\centering
+\includegraphics[width=0.85\textwidth]{fdtd_galeria.png}
+\caption{B-scans simulados con el solver FDTD 2D (amplitud de la envolvente; eje horizontal, posición de la antena; eje vertical, tiempo o profundidad).}
+\label{fig:fdtd}
+\end{figure}
+
+\FloatBarrier
+\subsection{Comportamiento de la trama en el canal: comparación de modulaciones}
+\label{sec:canal}
+
+La figura~\ref{fig:fer} muestra la fracción de tramas descartadas por el CRC en el primer intento. En AWGN, las simulaciones coinciden con la ecuación~\eqref{eq:ber}, y la curva de 8-PSK queda 8~dB a la derecha de la de BPSK. A $E_s/N_0 = 8$~dB, BPSK descarta el 1,1\,\% de las tramas, el valor que predijo el informe anterior (hipótesis (d)), mientras QPSK descarta el 30\,\% y 8-PSK el 98\,\%. En Rayleigh, que representa el multitrayecto en el refuerzo, ninguna modulación baja del 1\,\% antes de 24~dB (BPSK descarta el 5,7\,\% a 24~dB), como predice la caída $1/(4\bar\gamma)$; ahí hacen falta codificación de canal y entrelazado, no una constelación más densa.
+
+\begin{figure}[!htbp]
+\centering
+\includegraphics[width=0.95\textwidth]{final_fer_canal.png}
+\caption{Fracción de tramas de 60 bits descartadas por el CRC en el primer intento, con las 461 tramas reales $\times$ 40 repeticiones por punto. Puntos: simulación; líneas: teoría (ecuación~\ref{eq:ber}; en Rayleigh, BPSK).}
+\label{fig:fer}
+\end{figure}
+
+La figura~\ref{fig:decision} lleva la medida al nivel C: cuántas decisiones NSR-10 correctas llegan al centro, cuánto tardan y cuántas llegan equivocadas sin que nadie lo note. Tres resultados sostienen la elección de BPSK:
+\begin{enumerate}
+  \item \textbf{Alcanza el límite del clasificador con menos SNR.} Con BPSK en AWGN, el centro recibe el 83,5\,\% de decisiones correctas (el mismo valor que en sitio, es decir, el canal no agrega errores) desde $E_s/N_0 = 5$~dB; QPSK lo logra desde 8~dB y 8-PSK desde 13~dB. A 4~dB, BPSK entrega el 99,2\,\% de las tramas con 2,1 intentos en promedio, QPSK el 24\,\% y 8-PSK el 3\,\%. En Rayleigh, BPSK entrega el 98\,\% desde 12~dB; QPSK necesita 16~dB y 8-PSK 20~dB.
+  \item \textbf{La velocidad extra de 8-PSK no cambia nada útil.} Con SNR alta, una trama tarda 60~ms en BPSK y 20~ms en 8-PSK; ambas son despreciables frente a la hora que tarda el barrido de un metro cuadrado \cite{proyecto}. Con SNR baja, 8-PSK tarda más porque agota las retransmisiones.
+  \item \textbf{Retrasa la zona peligrosa.} Un CRC-8 deja pasar 1 de cada 256 tramas con muchos errores. Por debajo de unos 3~dB casi todas las tramas llegan dañadas y, tras ocho intentos, cerca del 3\,\% se acepta con un error no detectado. Con BPSK en AWGN esa fracción es nula desde 5~dB en las 18\,440 tramas por punto; con 8-PSK hace falta 12~dB. Esto da una regla operativa: no aceptar decisiones si la SNR estimada está bajo unos 5~dB, o pasar a CRC-16 en los campos de tipo y decisión.
+\end{enumerate}
+
+\begin{figure}[!htbp]
+\centering
+\includegraphics[width=\textwidth]{final_decision_canal.png}
+\caption{Comportamiento de extremo a extremo con las tramas reales (ARQ de hasta 8 intentos, 1000 símbolos/s). (a) Decisiones NSR-10 correctas en el centro; la línea punteada es el 83,5\,\% que logra el clasificador en sitio. (b) Tiempo medio hasta que llega la decisión. (c) Tramas aceptadas con un error que el CRC-8 no detectó.}
+\label{fig:decision}
+\end{figure}
+
+\FloatBarrier
+\subsection{Comportamiento de la comunicación semántica frente al envío de la imagen}
+
+La figura~\ref{fig:s2s3} compara S3 con S2 usando el mismo clasificador y BPSK en AWGN. Cada foto de prueba se comprimió en JPEG de $256 \times 256$ píxeles con la calidad máxima que cabe en 60~kbit (53~kbit en promedio, 53~s por foto a 1~kbaudio); los bits recibidos con error se decodifican tal como llegan y la imagen resultante se clasifica en el centro. Con SNR alta las dos estrategias aciertan lo mismo (83,3\,\% para S2 y 83,5\,\% para S3), lo que confirma la hipótesis (a): la trama de 60 bits permite tomar la misma decisión que la imagen, con 890 veces menos bits. Con SNR baja la diferencia es grande. A 8~dB, la foto llega con unos 10 bits errados, suficientes para que el JPEG pierda bloques enteros (paneles de la derecha), y las decisiones correctas bajan al 70\,\%; a 4~dB, solo el 15\,\% de las fotos se puede decodificar y acierta el 9\,\%, mientras S3 sigue en el 83\,\%. La razón es que en S3 la protección (CRC y retransmisión) cubre 60 bits que significan todo, y en S2 un solo bit errado en la cabecera del JPEG destruye la imagen.
+
+\begin{figure}[!htbp]
+\centering
+\includegraphics[width=\textwidth]{final_s2_vs_s3.png}
+\caption{Izquierda: decisiones correctas en el centro con la estrategia semántica (S3) y con el envío de la foto (S2). Derecha: la misma foto de una grieta estructural en sitio y como llega en S2 a 14, 10 y 8~dB; abajo, la trama S3 de esa misma imagen, recibida intacta a 8~dB.}
+\label{fig:s2s3}
+\end{figure}
+
+\FloatBarrier
+\subsection{Ejemplo de funcionamiento de extremo a extremo}
+
+La figura~\ref{fig:demo} sigue una imagen real de prueba por toda la cadena. El texto de los diagnósticos lo reconstruye el receptor con la base de conocimiento, que llama ``F1 cortante en X'' al código 1; los campos geométricos son los valores fijos del ejemplo. El codificador semántico le asigna F1 con una probabilidad de 0,44 frente a 0,35 de F8 (el campo de confianza registra esa duda: 7 de 15); la trama de 60 bits cruza el canal BPSK a $E_b/N_0 = 8$~dB sin errores, el CRC la acepta y el centro recibe exactamente la misma descripción y la misma decisión (rojo) que se generó en sitio.
+
+\begin{figure}[!htbp]
+\centering
+\includegraphics[width=\textwidth]{demo_real_F1.png}
+\caption{Funcionamiento de extremo a extremo con una imagen real de prueba: foto, probabilidades del clasificador, los 60 bits recibidos (negro = 1; un círculo rojo marcaría un bit errado), diagnóstico en sitio y diagnóstico recibido en el centro.}
+\label{fig:demo}
+\end{figure}
+
+\FloatBarrier
+\subsection{Estado de las hipótesis}
+
+\begin{table}[!htbp]
+\centering\footnotesize
+\caption{Hipótesis del informe anterior y resultado medido en las simulaciones.}
+\label{tab:hipotesis}
+\begin{tabularx}{\textwidth}{l Y Y l}
+\toprule
+& \textbf{Hipótesis} & \textbf{Resultado} & \textbf{Estado} \\
+\midrule
+(a) & Una trama de 60 bits permite la misma decisión que la imagen completa, con $\approx 69$ dB de compresión & 83,5\,\% (S3) frente a 83,3\,\% (S2) con SNR alta; $\rho = 69{,}1$ dB & Confirmada (con fotos) \\
+(b) & Con igual presupuesto de bits, S3 decide mejor que S2 & A 8 dB: 83,5\,\% frente a 70\,\%; a 4 dB: 83\,\% frente a 9\,\% & Confirmada \\
+(c) & Las fracturas paralelas a la cara (F3, F8) se detectan mejor que las perpendiculares & Requiere imágenes del T-SAR & Pendiente (E2) \\
+(d) & Sin código de canal, a 8 dB se descarta cerca del 1,1\,\% de las tramas BPSK & 1,11\,\% medido & Confirmada \\
+(e) & $\phi_e$ por la peor fractura coincide con el criterio del ingeniero & Requiere evaluación por ingenieros & Pendiente \\
+\bottomrule
+\end{tabularx}
+\end{table}
+
+La tabla~\ref{tab:hipotesis} resume el estado de las hipótesis planteadas en el informe anterior. Las que dependen solo de la cadena de comunicación quedaron medidas; las que dependen de la física del radar o del juicio del ingeniero quedan para el escenario E2. La meta de exactitud del 90\,\% y de exhaustividad de 0,95 en las clases críticas no se alcanzó con fotografías; el procedimiento para medirla con el T-SAR es el mismo y el código queda listo para recibir sus imágenes.
+
+% =====================================================================
+\FloatBarrier
+{\scriptsize
+\begin{multicols}{2}
+\begin{thebibliography}{99}
+\setlength{\itemsep}{-1pt}
+\bibitem{nsr10} AIS, \textit{Reglamento Colombiano de Construcción Sismo Resistente NSR-10}, Decreto 926 de 2010, Bogotá, 2010.
+\bibitem{atc20} Applied Technology Council, \textit{ATC-20: Procedures for Postearthquake Safety Evaluation of Buildings}, 1989.
+\bibitem{proyecto} J.~Chapid, Y.~A. Cuayal y F.~S. Giraldo, \textit{Sistema de inspección de fallas estructurales mediante microondas para estructuras post-sismo}, documento del proyecto, UNAL Manizales, oct. 2026.
+\bibitem{dataset} J.~Wang, \textit{Reinforced concrete structure segmentation dataset 1841}, Mendeley Data, v1, 2026, doi: 10.17632/yfhwfcrfmk.1. Licencia CC-BY 4.0.
+\bibitem{wang2025} J.~Wang y T.~Ueda, ``Automatic damage detection and segmentation using deep learning algorithms in reinforced concrete structure inspections,'' \textit{Structural Concrete}, vol.~26, no.~5, pp.~5511--5534, 2025.
+\bibitem{repo} T.~Rocha Castaño, \textit{semcom-tsar: comunicación semántica del T-SAR}, repositorio de código, 2026. [En línea]. Disponible: \url{https://github.com/Rocha212/semcom-tsar}.
+\bibitem{shannon1948} C.~E. Shannon, ``A mathematical theory of communication,'' \textit{Bell Syst. Tech. J.}, vol.~27, pp.~379--423, 623--656, 1948.
+\bibitem{weaver1949} C.~E. Shannon y W.~Weaver, \textit{The Mathematical Theory of Communication}. Univ. of Illinois Press, 1949.
+\bibitem{lan2021} Q.~Lan \textit{et al.}, ``What is semantic communication? A view on conveying meaning in the era of machine intelligence,'' \textit{J. Commun. Inf. Netw.}, vol.~6, no.~4, pp.~336--371, 2021.
+\bibitem{gunduz2023} D.~Gündüz \textit{et al.}, ``Beyond transmitting bits: Context, semantics, and task-oriented communications,'' \textit{IEEE J. Sel. Areas Commun.}, vol.~41, no.~1, pp.~5--41, 2023.
+\bibitem{strinati2021} E.~C. Strinati y S.~Barbarossa, ``6G networks: Beyond Shannon towards semantic and goal-oriented communications,'' \textit{Computer Networks}, vol.~190, 2021.
+\bibitem{tishby2000} N.~Tishby, F.~C. Pereira y W.~Bialek, ``The information bottleneck method,'' arXiv:physics/0004057, 2000.
+\bibitem{fema306} FEMA, \textit{FEMA 306: Evaluation of Earthquake Damaged Concrete and Masonry Wall Buildings}, 1998.
+\bibitem{chapid} J.~R. Chapid Romero, \textit{Máquina de barrido para un radar de apertura sintética terrestre (T-SAR) biestático}, informe del curso, UNAL Manizales, nov. 2026.
+\end{thebibliography}
+\end{multicols}
+}
+
+\end{document}
