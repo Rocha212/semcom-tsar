@@ -6,3 +6,5 @@ dataset_rc/imagedata/
 dataset_rc/labeldata/
 dataset_rc/*.zip
 .kiro/
+.tmp/
+gnuradio/generado/__pycache__/

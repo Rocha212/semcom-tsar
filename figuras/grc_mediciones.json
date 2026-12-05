@@ -1,0 +1,44 @@
+{
+  "bpsk": [
+    {
+      "ebn0_db": 10.0,
+      "amp_ruido": 0.31622776601683794,
+      "bits": 21580936,
+      "ber_gnuradio": 4.263021770696136e-06,
+      "ber_teorica": 3.872108215522037e-06,
+      "captura": "grc_bpsk_10dB.png"
+    },
+    {
+      "ebn0_db": 4.0,
+      "amp_ruido": 0.6309573444801932,
+      "bits": 21181888,
+      "ber_gnuradio": 0.012689001093764635,
+      "ber_teorica": 0.012500818040737556,
+      "captura": "grc_bpsk_4dB.png"
+    },
+    {
+      "ebn0_db": 0.0,
+      "amp_ruido": 1.0,
+      "bits": 18396466,
+      "ber_gnuradio": 0.07915052815035235,
+      "ber_teorica": 0.07864960352514257,
+      "captura": "grc_bpsk_0dB.png"
+    }
+  ],
+  "comparador": [
+    {
+      "esn0_db": 7.0,
+      "captura": "grc_comparador_7dB.png",
+      "n_bpsk": 11531710,
+      "n_qpsk": 11673752,
+      "n_8psk": 11892500
+    },
+    {
+      "esn0_db": 14.0,
+      "captura": "grc_comparador_14dB.png",
+      "n_bpsk": 12085468,
+      "n_qpsk": 11864404,
+      "n_8psk": 12079316
+    }
+  ]
+}

@@ -189,6 +189,35 @@ Luego:
 .venv/bin/python -m semcom_tsar.main_real
 ```
 
+## Informe final y experimento E3
+
+El informe final está en `informe_final/informe_final.pdf` (fuente LaTeX en
+`informe_final/informe_final.tex`, figuras en `informe_final/figuras/`). Compila
+con pdfLaTeX en Overleaf (subir el `.tex` y la carpeta `figuras/`).
+
+Experimento de extremo a extremo con el dataset real (requiere el dataset):
+
+```bash
+.venv/bin/python -m semcom_tsar.experimento_final   # ~4 min
+```
+
+Transmite las 461 tramas de prueba (x40) con BPSK, QPSK y 8-PSK en AWGN y
+Rayleigh, con ARQ, compara contra enviar la foto en JPEG y calcula la SNR
+disponible tras los muros. Genera `figuras/final_*.png` y
+`figuras/final_resultados.json`.
+
+Capturas reales de GNU Radio 3.10 (requiere GNU Radio con qtgui):
+
+```bash
+cd gnuradio
+grcc -o generado 1_trama_semantica_bpsk.grc
+grcc -o generado 2_comparador_modulaciones.grc
+QT_QPA_PLATFORM=offscreen python capturar_grc.py
+```
+
+Genera `figuras/grc_*.png` y `figuras/grc_mediciones.json` (BER medida por GNU
+Radio sobre unos 2·10⁷ bits por punto).
+
 ## Estructura
 
 ```
